@@ -62,6 +62,15 @@ void expect(char *op) {
     token = token->next;
 }
 
+// 次のトークンが指定した種類の場合、トークンを1つ読み進めて真を返す。
+// それ以外の場合には偽を返す。
+bool consume_kind(TokenKind kind) {
+    if (token->kind != kind)
+        return false;
+    token = token->next;
+    return true;
+}
+
 // 次のトークンが識別子の場合、トークンを1つ読み進めてそのトークンを返す。
 // それ以外の場合にはNULLを返す。
 Token *consume_ident() {
@@ -139,12 +148,15 @@ Token *tokenize() {
             continue;
         }
         
-        // 変数名。使える文字が続く限り読む
+        // 変数名またはreturn。使える文字が続く限り読む
         if (is_ident1(*p)) {
             char *q = p;
             while (is_ident2(*p))
                 p++;
-            cur = new_token(TK_IDENT, cur, q, p - q);
+            int len = p - q;
+            // 単語全体がreturnのときだけ予約語とみなす（returnxは変数名）
+            bool is_return = len == 6 && !memcmp(q, "return", 6);
+            cur = new_token(is_return ? TK_RETURN : TK_IDENT, cur, q, len);
             continue;
         }
 
@@ -229,9 +241,13 @@ void program() {
     code[i] = NULL;
 }
 
-// stmt = expr ";"
+// stmt = "return" expr ";" | expr ";"
 Node *stmt() {
-    Node *node = expr();
+    Node *node;
+    if (consume_kind(TK_RETURN))
+        node = new_binary(ND_RETURN, expr(), NULL);
+    else
+        node = expr();
     expect(";");
     return node;
 }

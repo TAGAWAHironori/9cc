@@ -62,4 +62,9 @@ assert 5 'a1=2; _b=3; a1+_b;'
 assert 7 'Foo=3; foo=4; Foo+foo;'
 assert 6 'foo=1; bar=2; foo=foo+3; foo+bar;'
 
+assert 5 'return 5; return 6;'
+assert 14 'a=3; b=5*6-8; return a+b/2;'
+assert 3 'a=3; return a; a=10;'
+assert 7 'returnx=7; return returnx;'
+
 echo OK

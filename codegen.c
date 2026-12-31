@@ -10,6 +10,13 @@ void gen_lval(Node *node) {
     printf("    push rax\n");
 }
 
+// エピローグ: スタックをmainが呼ばれた時の状態に戻してから、呼び出し元に戻る
+void gen_epilogue() {
+    printf("    mov rsp, rbp\n");
+    printf("    pop rbp\n");
+    printf("    ret\n");
+}
+
 // スタックマシン
 void gen(Node *node) {
     switch (node->kind) {
@@ -30,6 +37,11 @@ void gen(Node *node) {
         printf("    pop rax\n"); // 左辺の変数のアドレス
         printf("    mov [rax], rdi\n");
         printf("    push rdi\n"); // 代入式の値は右辺の値
+        return;
+    case ND_RETURN:
+        gen(node->lhs);
+        printf("    pop rax\n"); // 返り値はRAXに入れる
+        gen_epilogue();
         return;
     default:
         break;
@@ -105,8 +117,6 @@ void codegen() {
         printf("    pop rax\n");
     }
 
-    // エピローグ: 最後の文の値がRAXに残っており、それが返り値になる
-    printf("    mov rsp, rbp\n");
-    printf("    pop rbp\n");
-    printf("    ret\n");
+    // returnがなければ、最後の文の値がRAXに残っており、それが返り値になる
+    gen_epilogue();
 }

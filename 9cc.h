@@ -15,6 +15,7 @@
 typedef enum {
     TK_RESERVED, // 記号
     TK_IDENT, // 識別子（変数名）
+    TK_RETURN, // return
     TK_NUM, // 整数トークン
     TK_EOF, // 入力の終わりを示すトークン
 } TokenKind;
@@ -40,6 +41,7 @@ typedef enum {
     ND_LE,  // <=
     ND_ASSIGN, // = （代入）
     ND_LVAR, // ローカル変数
+    ND_RETURN, // return文。lhsが返す値の式
     ND_NUM, // 整数
 } NodeKind;
 
