@@ -6,12 +6,8 @@ char *user_input;
 // 現在着目しているトークン
 Token *token;
 
-// ローカル変数のリスト
+// 今読んでいる関数のローカル変数のリスト。先頭が最後に追加した変数
 LVar *locals;
-
-// 文ごとのAST。末尾のNULLの分だけ1つ多く確保する
-#define MAX_STMTS 100
-Node *code[MAX_STMTS + 1];
 
 //
 // Tokenizer
@@ -237,6 +233,19 @@ LVar *new_lvar(Token *tok) {
     return var;
 }
 
+// 変数を表すノード
+Node *new_lvar_node(LVar *var) {
+    Node *node = new_node(ND_LVAR);
+    node->offset = var->offset;
+    return node;
+}
+
+// 引数をレジスタで渡せる個数の上限
+#define MAX_ARGS 6
+
+Function *function();
+Node *params();
+Node *block();
 Node *stmt();
 Node *expr();
 Node *assign();
@@ -247,22 +256,80 @@ Node *mul();
 Node *unary();
 Node *primary();
 
-// program = stmt*
-void program() {
-    int i = 0;
+// program = function*
+Function *program() {
+    Function *head = NULL;
+    Function **tail = &head; // 次に読んだ関数をつなぐ場所
     while (!at_eof()) {
-        if (i == MAX_STMTS)
-            error_at(token->str, "文が多すぎます");
-        code[i++] = stmt();
+        *tail = function();
+        tail = &(*tail)->next;
     }
-    code[i] = NULL;
+    return head;
+}
+
+// function = ident "(" (ident ("," ident)*)? ")" "{" block
+Function *function() {
+    Token *tok = consume_ident();
+    if (!tok)
+        error_at(token->str, "関数名ではありません");
+
+    Function *fn = calloc(1, sizeof(Function));
+    fn->name = tok->str;
+    fn->name_len = tok->len;
+    locals = NULL; // 変数の対応表は関数ごとに作り直す
+
+    expect("(");
+    if (!consume(")")) {
+        fn->params = params();
+        expect(")");
+    }
+    expect("{");
+    fn->body = block();
+
+    // RSPを16の倍数に保つため、サイズを16の倍数に切り上げる
+    fn->stack_size = locals ? (locals->offset + 15) / 16 * 16 : 0;
+    return fn;
+}
+
+// 仮引数。最初から値が入っているローカル変数として扱う
+// params = ident ("," ident)*
+Node *params() {
+    Node *head = NULL;
+    Node **tail = &head; // 次に読んだ仮引数をつなぐ場所
+    int nparams = 0;
+    do {
+        Token *tok = consume_ident();
+        if (!tok)
+            error_at(token->str, "引数名ではありません");
+        if (nparams++ == MAX_ARGS)
+            error_at(tok->str, "引数は%d個までです", MAX_ARGS);
+        if (find_lvar(tok))
+            error_at(tok->str, "引数名が重複しています");
+        *tail = new_lvar_node(new_lvar(tok));
+        tail = &(*tail)->next;
+    } while (consume(","));
+    return head;
+}
+
+// "{"を読んだ後の、残りの部分を読む
+// block = stmt* "}"
+Node *block() {
+    Node *node = new_node(ND_BLOCK);
+    Node **tail = &node->body; // 次に読んだ文をつなぐ場所
+    while (!consume("}")) {
+        if (at_eof())
+            error_at(token->str, "\"}\"がありません");
+        *tail = stmt();
+        tail = &(*tail)->next;
+    }
+    return node;
 }
 
 // stmt = "return" expr ";"
 //      | "if" "(" expr ")" stmt ("else" stmt)?
 //      | "while" "(" expr ")" stmt
 //      | "for" "(" expr? ";" expr? ";" expr? ")" stmt
-//      | "{" stmt* "}"
+//      | "{" block
 //      | expr ";"
 Node *stmt() {
     Node *node;
@@ -307,17 +374,8 @@ Node *stmt() {
         return node;
     }
 
-    if (consume("{")) {
-        node = new_node(ND_BLOCK);
-        Node **tail = &node->body; // 次に読んだ文をつなぐ場所
-        while (!consume("}")) {
-            if (at_eof())
-                error_at(token->str, "\"}\"がありません");
-            *tail = stmt();
-            tail = &(*tail)->next;
-        }
-        return node;
-    }
+    if (consume("{"))
+        return block();
 
     if (consume_kind(TK_RETURN))
         node = new_binary(ND_RETURN, expr(), NULL);
@@ -411,9 +469,6 @@ Node *unary() {
     return primary();
 }
 
-// 引数をレジスタで渡せる個数の上限
-#define MAX_ARGS 6
-
 // 関数名と"("を読んだ後の、残りの部分を読む
 // call = ident "(" (expr ("," expr)*)? ")"
 Node *call(Token *name) {
@@ -455,10 +510,7 @@ Node *primary() {
         LVar *var = find_lvar(tok);
         if (!var)
             var = new_lvar(tok);
-
-        Node *node = new_node(ND_LVAR);
-        node->offset = var->offset;
-        return node;
+        return new_lvar_node(var);
     }
 
     // そうでなければ数値のはず

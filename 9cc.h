@@ -92,18 +92,27 @@ struct LVar {
     int offset; // RBPからの距離
 };
 
+// 関数
+typedef struct Function Function;
+struct Function {
+    Function *next; // 次の関数。最後ならNULL
+    char *name;     // 関数名の先頭（入力文字列の中を指す）
+    int name_len;
+    Node *params;   // 最初の仮引数（ND_LVAR）。nextでつながる。なければNULL
+    Node *body;     // 関数の本体（ND_BLOCK）
+    int stack_size; // ローカル変数の領域の大きさ
+};
+
 extern char *user_input; // 入力プログラム
 extern Token *token;     // 現在着目しているトークン
-extern LVar *locals;     // ローカル変数のリスト。先頭が最後に追加した変数
-extern Node *code[];     // 文ごとのAST。最後の文の次はNULL
 
 void error(char *fmt, ...);
 void error_at(char *loc, char *fmt, ...);
 Token *tokenize();
-void program();
+Function *program();
 
 //
 // codegen.c
 //
 
-void codegen();
+void codegen(Function *prog);

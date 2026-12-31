@@ -7,9 +7,9 @@ int main(int argc, char **argv) {
     // トークナイズしてパースする
     user_input = argv[1];
     token = tokenize();
-    program();
+    Function *prog = program();
 
     // ASTからアセンブリを出力する
-    codegen();
+    codegen(prog);
     return 0;
 }
