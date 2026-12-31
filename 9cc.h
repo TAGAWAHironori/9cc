@@ -18,6 +18,7 @@ typedef enum {
     TK_RETURN, // return
     TK_IF, // if
     TK_ELSE, // else
+    TK_WHILE, // while
     TK_NUM, // 整数トークン
     TK_EOF, // 入力の終わりを示すトークン
 } TokenKind;
@@ -45,6 +46,7 @@ typedef enum {
     ND_LVAR, // ローカル変数
     ND_RETURN, // return文。lhsが返す値の式
     ND_IF, // if文
+    ND_WHILE, // while文
     ND_NUM, // 整数
 } NodeKind;
 
@@ -55,7 +57,7 @@ struct Node {
     Node *lhs; // 左辺
     Node *rhs; // 右辺
 
-    // kindがND_IFの場合のみ使う
+    // kindがND_IFかND_WHILEの場合のみ使う（elsはND_IFのみ）
     Node *cond; // 条件式
     Node *then; // 条件が真のときの文
     Node *els;  // 条件が偽のときの文。elseがなければNULL

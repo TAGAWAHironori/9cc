@@ -128,6 +128,7 @@ TokenKind word_kind(char *p, int len) {
         {"return", TK_RETURN},
         {"if", TK_IF},
         {"else", TK_ELSE},
+        {"while", TK_WHILE},
     };
 
     for (int i = 0; i < sizeof(keywords) / sizeof(*keywords); i++)
@@ -258,6 +259,7 @@ void program() {
 
 // stmt = "return" expr ";"
 //      | "if" "(" expr ")" stmt ("else" stmt)?
+//      | "while" "(" expr ")" stmt
 //      | expr ";"
 Node *stmt() {
     Node *node;
@@ -270,6 +272,15 @@ Node *stmt() {
         node->then = stmt();
         if (consume_kind(TK_ELSE))
             node->els = stmt();
+        return node;
+    }
+
+    if (consume_kind(TK_WHILE)) {
+        node = new_node(ND_WHILE);
+        expect("(");
+        node->cond = expr();
+        expect(")");
+        node->then = stmt();
         return node;
     }
 

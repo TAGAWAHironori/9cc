@@ -114,6 +114,18 @@ void gen_stmt(Node *node) {
         printf(".Lend%d:\n", id);
         return;
     }
+    case ND_WHILE: {
+        int id = label_count++;
+        printf(".Lbegin%d:\n", id);
+        gen(node->cond);
+        printf("    pop rax\n");
+        printf("    cmp rax, 0\n");
+        printf("    je .Lend%d\n", id); // 条件が偽ならループを抜ける
+        gen_stmt(node->then);
+        printf("    jmp .Lbegin%d\n", id); // 条件の判定に戻る
+        printf(".Lend%d:\n", id);
+        return;
+    }
     default:
         // 式だけの文。値がスタックに1つ残るので取り出しておく
         gen(node);
