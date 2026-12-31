@@ -55,4 +55,11 @@ assert 6 'a=b=3; a+b;'
 assert 7 'a=1; a=a+6; a;'
 assert 1 'a=3; a==3;'
 
+assert 3 'foo=1; bar=2; foo+bar;'
+assert 12 'foo=1; foobar=2; foo*10+foobar;'
+assert 21 'foobar=1; foo=2; foo*10+foobar;'
+assert 5 'a1=2; _b=3; a1+_b;'
+assert 7 'Foo=3; foo=4; Foo+foo;'
+assert 6 'foo=1; bar=2; foo=foo+3; foo+bar;'
+
 echo OK

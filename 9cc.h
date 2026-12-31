@@ -53,8 +53,18 @@ struct Node {
     int offset; // kindがND_LVARの場合のみ使う。RBPからの距離
 };
 
+// ローカル変数。名前とスタック上の場所の対応を連結リストで覚えておく
+typedef struct LVar LVar;
+struct LVar {
+    LVar *next; // 次の変数。なければNULL
+    char *name; // 変数名の先頭（入力文字列の中を指す）
+    int len;    // 変数名の長さ
+    int offset; // RBPからの距離
+};
+
 extern char *user_input; // 入力プログラム
 extern Token *token;     // 現在着目しているトークン
+extern LVar *locals;     // ローカル変数のリスト。先頭が最後に追加した変数
 extern Node *code[];     // 文ごとのAST。最後の文の次はNULL
 
 void error(char *fmt, ...);

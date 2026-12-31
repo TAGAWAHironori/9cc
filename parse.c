@@ -6,6 +6,9 @@ char *user_input;
 // 現在着目しているトークン
 Token *token;
 
+// ローカル変数のリスト
+LVar *locals;
+
 // 文ごとのAST。末尾のNULLの分だけ1つ多く確保する
 #define MAX_STMTS 100
 Node *code[MAX_STMTS + 1];
@@ -97,6 +100,16 @@ bool startswith(char *p, char *q) {
     return memcmp(p, q, strlen(q)) == 0;
 }
 
+// 変数名の1文字目に使える文字か
+bool is_ident1(char c) {
+    return isalpha((unsigned char)c) || c == '_';
+}
+
+// 変数名の2文字目以降に使える文字か
+bool is_ident2(char c) {
+    return is_ident1(c) || isdigit((unsigned char)c);
+}
+
 // 入力文字列pをトークナイズしてそれを返す
 Token *tokenize() {
     char *p = user_input;
@@ -126,10 +139,12 @@ Token *tokenize() {
             continue;
         }
         
-        // 1文字の変数名
-        if ('a' <= *p && *p <= 'z') {
-            cur = new_token(TK_IDENT, cur, p, 1);
-            p++;
+        // 変数名。使える文字が続く限り読む
+        if (is_ident1(*p)) {
+            char *q = p;
+            while (is_ident2(*p))
+                p++;
+            cur = new_token(TK_IDENT, cur, q, p - q);
             continue;
         }
 
@@ -172,6 +187,25 @@ Node *new_num(int val) {
     Node *node = new_node(ND_NUM);
     node->val = val;
     return node;
+}
+
+// 変数を名前で検索する。見つからなければNULLを返す
+LVar *find_lvar(Token *tok) {
+    for (LVar *var = locals; var; var = var->next)
+        if (var->len == tok->len && !memcmp(tok->str, var->name, var->len))
+            return var;
+    return NULL;
+}
+
+// 新しい変数をリストの先頭に追加し、直前の変数の次の8バイトを割り当てる
+LVar *new_lvar(Token *tok) {
+    LVar *var = calloc(1, sizeof(LVar));
+    var->next = locals;
+    var->name = tok->str;
+    var->len = tok->len;
+    var->offset = (locals ? locals->offset : 0) + 8;
+    locals = var;
+    return var;
 }
 
 Node *stmt();
@@ -295,11 +329,15 @@ Node *primary() {
         return node;
     }
 
-    // 変数。aはRBP-8、bはRBP-16、…、zはRBP-208に置く
+    // 変数。初めて出てきた名前なら場所を割り当て、2回目以降は同じ場所を使う
     Token *tok = consume_ident();
     if (tok) {
+        LVar *var = find_lvar(tok);
+        if (!var)
+            var = new_lvar(tok);
+
         Node *node = new_node(ND_LVAR);
-        node->offset = (tok->str[0] - 'a' + 1) * 8;
+        node->offset = var->offset;
         return node;
     }
 

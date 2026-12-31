@@ -90,10 +90,12 @@ void codegen() {
     printf(".globl main\n");
     printf("main:\n");
 
-    // プロローグ: 変数26個分（26 * 8 = 208バイト）の領域を確保する
+    // プロローグ: 使われている変数の分だけ領域を確保する
+    // RSPを16の倍数に保つため、サイズを16の倍数に切り上げる
+    int stack_size = locals ? (locals->offset + 15) / 16 * 16 : 0;
     printf("    push rbp\n");
     printf("    mov rbp, rsp\n");
-    printf("    sub rsp, 208\n");
+    printf("    sub rsp, %d\n", stack_size);
 
     // 先頭の文から順にコード生成
     for (int i = 0; code[i]; i++) {
