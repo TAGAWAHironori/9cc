@@ -45,6 +45,8 @@ typedef enum {
     ND_LE,  // <=
     ND_ASSIGN, // = （代入）
     ND_LVAR, // ローカル変数
+    ND_ADDR, // &a（アドレスを取る）。lhsが対象
+    ND_DEREF, // *p（アドレスの中身）。lhsがアドレスの式
     ND_CALL, // 関数呼び出し
     ND_RETURN, // return文。lhsが返す値の式
     ND_IF, // if文

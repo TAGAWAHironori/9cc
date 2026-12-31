@@ -2,10 +2,16 @@
 
 void gen(Node *node);
 
-// 変数のアドレスをスタックに積む
+// 値の置き場所（アドレス）をスタックに積む。変数と*pだけが置き場所を持つ
 void gen_lval(Node *node) {
+    // *pの置き場所は、pに入っているアドレスそのもの
+    if (node->kind == ND_DEREF) {
+        gen(node->lhs);
+        return;
+    }
+
     if (node->kind != ND_LVAR)
-        error("代入の左辺値が変数ではありません");
+        error("代入の左辺や&の対象は、変数か*pの形でなければなりません");
 
     printf("    mov rax, rbp\n");
     printf("    sub rax, %d\n", node->offset);
@@ -63,7 +69,11 @@ void gen(Node *node) {
     case ND_NUM:
         printf("    push %d\n", node->val);
         return;
+    case ND_ADDR:
+        gen_lval(node->lhs); // アドレスをそのまま値として使う
+        return;
     case ND_LVAR:
+    case ND_DEREF:
         // アドレスを求め、そこに入っている値に置き換える
         gen_lval(node);
         printf("    pop rax\n");

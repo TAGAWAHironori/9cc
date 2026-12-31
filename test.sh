@@ -138,4 +138,15 @@ assert 55 'fib(n) { if (n<2) return n; return fib(n-1)+fib(n-2); } main() { retu
 assert 1 'even(n) { if (n==0) return 1; return odd(n-1); } odd(n) { if (n==0) return 0; return even(n-1); } main() { return even(10); }'
 assert 2 'foo(a) { return 1+is_aligned(); } main() { return foo(1); }'
 
+assert 3 'main() { a=3; p=&a; return *p; }'
+assert 3 'main() { a=3; return *&a; }'
+assert 7 'main() { a=3; p=&a; *p=7; return a; }'
+assert 8 'main() { a=3; p=&a; *p=*p+5; return a; }'
+assert 9 'main() { a=3; p=&a; q=&p; **q=9; return a; }'
+assert 1 'main() { a=3; p=&a; return &*p==&a; }'
+assert 3 'main() { x=3; y=5; z=&y+8; return *z; }'
+assert 6 'main() { a=2; p=&a; return 3**p; }'
+assert 5 'set(p) { *p=5; return 0; } main() { a=1; set(&a); return a; }'
+assert 12 'swap(p, q) { t=*p; *p=*q; *q=t; return 0; } main() { a=2; b=1; swap(&a, &b); return a*10+b; }'
+
 echo OK
