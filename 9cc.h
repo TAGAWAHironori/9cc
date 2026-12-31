@@ -49,6 +49,7 @@ typedef enum {
     ND_IF, // if文
     ND_WHILE, // while文
     ND_FOR, // for文
+    ND_BLOCK, // { ... }
     ND_NUM, // 整数
 } NodeKind;
 
@@ -67,6 +68,10 @@ struct Node {
     // kindがND_FORの場合のみ使う。省略されていればNULL（condも省略できる）
     Node *init; // 最初に1回だけ実行する式
     Node *inc;  // 繰り返すたびに最後に実行する式
+
+    // ブロックの中の文は、bodyから始まりnextでつながる連結リストにする
+    Node *body; // kindがND_BLOCKの場合のみ使う。最初の文。空ならNULL
+    Node *next; // ブロックの中の次の文。最後の文ならNULL
 
     int val; // kindがND_NUMの場合のみ使う
     int offset; // kindがND_LVARの場合のみ使う。RBPからの距離
