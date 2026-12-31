@@ -80,4 +80,22 @@ assert 7 'a=5; if (1) if (0) a=6; else a=7; return a;'
 assert 5 'a=5; if (0) if (0) a=6; else a=7; return a;'
 assert 9 'iff=4; else1=5; return iff+else1;'
 
+assert 0 'a=5; while (a) a=a-1; return a;'
+assert 10 'a=0; while (a<10) a=a+1; return a;'
+assert 3 'a=3; while (0) a=9; return a;'
+assert 7 'a=0; while (1) if (a==7) return a; else a=a+1;'
+assert 6 'a=0; b=0; while (a<3) if (b<2) b=b+1; else a=a+(b=1); return a*2;'
+assert 12 'a=0; while (a<5) a=a+1; while (a<12) a=a+1; return a;'
+assert 5 'a=0; while (a<5) while (a<5) a=a+1; return a;'
+assert 160 'a=0; while (a<100000) a=a+1; return a;'
+assert 4 'while1=4; return while1;'
+
+assert 10 's=0; for (i=1; i<5; i=i+1) s=s+i; return s;'
+assert 5 'for (i=0; i<5; i=i+1) 1; return i;'
+assert 3 'i=3; for (; i<2; i=i+1) i=9; return i;'
+assert 6 'i=0; for (; i<6;) i=i+1; return i;'
+assert 8 'i=0; for (;;) if (i==8) return i; else i=i+1;'
+assert 12 's=0; for (i=0; i<3; i=i+1) for (j=0; j<4; j=j+1) s=s+1; return s;'
+assert 7 'for1=7; return for1;'
+
 echo OK
