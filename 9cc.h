@@ -19,6 +19,7 @@ typedef enum {
     TK_IF, // if
     TK_ELSE, // else
     TK_WHILE, // while
+    TK_FOR, // for
     TK_NUM, // 整数トークン
     TK_EOF, // 入力の終わりを示すトークン
 } TokenKind;
@@ -47,6 +48,7 @@ typedef enum {
     ND_RETURN, // return文。lhsが返す値の式
     ND_IF, // if文
     ND_WHILE, // while文
+    ND_FOR, // for文
     ND_NUM, // 整数
 } NodeKind;
 
@@ -57,10 +59,14 @@ struct Node {
     Node *lhs; // 左辺
     Node *rhs; // 右辺
 
-    // kindがND_IFかND_WHILEの場合のみ使う（elsはND_IFのみ）
+    // kindがND_IF、ND_WHILE、ND_FORの場合のみ使う（elsはND_IFのみ）
     Node *cond; // 条件式
     Node *then; // 条件が真のときの文
     Node *els;  // 条件が偽のときの文。elseがなければNULL
+
+    // kindがND_FORの場合のみ使う。省略されていればNULL（condも省略できる）
+    Node *init; // 最初に1回だけ実行する式
+    Node *inc;  // 繰り返すたびに最後に実行する式
 
     int val; // kindがND_NUMの場合のみ使う
     int offset; // kindがND_LVARの場合のみ使う。RBPからの距離

@@ -90,4 +90,12 @@ assert 5 'a=0; while (a<5) while (a<5) a=a+1; return a;'
 assert 160 'a=0; while (a<100000) a=a+1; return a;'
 assert 4 'while1=4; return while1;'
 
+assert 10 's=0; for (i=1; i<5; i=i+1) s=s+i; return s;'
+assert 5 'for (i=0; i<5; i=i+1) 1; return i;'
+assert 3 'i=3; for (; i<2; i=i+1) i=9; return i;'
+assert 6 'i=0; for (; i<6;) i=i+1; return i;'
+assert 8 'i=0; for (;;) if (i==8) return i; else i=i+1;'
+assert 12 's=0; for (i=0; i<3; i=i+1) for (j=0; j<4; j=j+1) s=s+1; return s;'
+assert 7 'for1=7; return for1;'
+
 echo OK
