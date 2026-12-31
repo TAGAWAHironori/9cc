@@ -1,6 +1,13 @@
 CFLAGS=-std=c11 -g -static
 
-9cc: 9cc.c
+OBJS=main.o parse.o codegen.o
+
+9cc: $(OBJS)
+	$(CC) $(CFLAGS) -o $@ $(OBJS)
+
+# 9cc.hが変わったら全ての.oを作り直す
+$(OBJS): 9cc.h
+
 # インデントはタブで行うこと！
 test:9cc
 		./test.sh
