@@ -1,5 +1,7 @@
 #include "9cc.h"
 
+void gen(Node *node);
+
 // 変数のアドレスをスタックに積む
 void gen_lval(Node *node) {
     if (node->kind != ND_LVAR)
@@ -10,11 +12,49 @@ void gen_lval(Node *node) {
     printf("    push rax\n");
 }
 
-// エピローグ: スタックをmainが呼ばれた時の状態に戻してから、呼び出し元に戻る
+// エピローグ: スタックを関数が呼ばれた時の状態に戻してから、呼び出し元に戻る
 void gen_epilogue() {
     printf("    mov rsp, rbp\n");
     printf("    pop rbp\n");
     printf("    ret\n");
+}
+
+// 引数を渡すレジスタ。x86-64のLinuxの呼び出し規約で決まっている
+static char *arg_regs[] = {"rdi", "rsi", "rdx", "rcx", "r8", "r9"};
+
+// 関数呼び出しのコードを生成する。返り値がスタックに積まれる
+void gen_call(Node *node) {
+    static int label_count = 0;
+    int id = label_count++;
+
+    // 先に全ての引数を計算してスタックに積む
+    // （計算中にRDIなどを使うので、1つずつレジスタに入れると壊れてしまう）
+    int nargs = 0;
+    for (Node *arg = node->args; arg; arg = arg->next) {
+        gen(arg);
+        nargs++;
+    }
+
+    // 最後の引数が一番上にあるので、後ろから順にレジスタへ移す
+    for (int i = nargs - 1; i >= 0; i--)
+        printf("    pop %s\n", arg_regs[i]);
+
+    // callの時点でRSPは16の倍数でなければならない
+    // 計算途中の値が積まれているとずれるので、その場合だけ8バイト調整する
+    // ALは可変長引数の関数のための決まりで、0にしておく
+    printf("    mov rax, rsp\n");
+    printf("    and rax, 15\n");
+    printf("    jnz .Lcall%d\n", id);
+    printf("    mov eax, 0\n");
+    printf("    call %.*s\n", node->funcname_len, node->funcname);
+    printf("    jmp .Lcallend%d\n", id);
+    printf(".Lcall%d:\n", id);
+    printf("    sub rsp, 8\n");
+    printf("    mov eax, 0\n");
+    printf("    call %.*s\n", node->funcname_len, node->funcname);
+    printf("    add rsp, 8\n");
+    printf(".Lcallend%d:\n", id);
+    printf("    push rax\n"); // 返り値はRAXに入っている
 }
 
 // 式のコードを生成する。実行すると、式の値がスタックに1つ積まれる
@@ -29,6 +69,9 @@ void gen(Node *node) {
         printf("    pop rax\n");
         printf("    mov rax, [rax]\n");
         printf("    push rax\n");
+        return;
+    case ND_CALL:
+        gen_call(node);
         return;
     case ND_ASSIGN:
         gen_lval(node->lhs);
@@ -157,24 +200,30 @@ void gen_stmt(Node *node) {
     }
 }
 
-// プログラム全体のアセンブリを出力する
-void codegen() {
-    // アセンブリの前半部分を出力
-    printf(".intel_syntax noprefix\n");
-    printf(".globl main\n");
-    printf("main:\n");
+// 関数1つ分のアセンブリを出力する
+void gen_function(Function *fn) {
+    printf(".globl %.*s\n", fn->name_len, fn->name);
+    printf("%.*s:\n", fn->name_len, fn->name);
 
     // プロローグ: 使われている変数の分だけ領域を確保する
-    // RSPを16の倍数に保つため、サイズを16の倍数に切り上げる
-    int stack_size = locals ? (locals->offset + 15) / 16 * 16 : 0;
     printf("    push rbp\n");
     printf("    mov rbp, rsp\n");
-    printf("    sub rsp, %d\n", stack_size);
+    printf("    sub rsp, %d\n", fn->stack_size);
 
-    // 先頭の文から順にコード生成
-    for (int i = 0; code[i]; i++)
-        gen_stmt(code[i]);
+    // レジスタで渡された引数を、変数の場所に書き込む
+    int i = 0;
+    for (Node *param = fn->params; param; param = param->next)
+        printf("    mov [rbp-%d], %s\n", param->offset, arg_regs[i++]);
+
+    gen_stmt(fn->body);
 
     // returnがなければ、最後の文の値がRAXに残っており、それが返り値になる
     gen_epilogue();
+}
+
+// プログラム全体のアセンブリを出力する
+void codegen(Function *prog) {
+    printf(".intel_syntax noprefix\n");
+    for (Function *fn = prog; fn; fn = fn->next)
+        gen_function(fn);
 }

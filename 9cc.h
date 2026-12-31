@@ -45,6 +45,7 @@ typedef enum {
     ND_LE,  // <=
     ND_ASSIGN, // = （代入）
     ND_LVAR, // ローカル変数
+    ND_CALL, // 関数呼び出し
     ND_RETURN, // return文。lhsが返す値の式
     ND_IF, // if文
     ND_WHILE, // while文
@@ -71,7 +72,12 @@ struct Node {
 
     // ブロックの中の文は、bodyから始まりnextでつながる連結リストにする
     Node *body; // kindがND_BLOCKの場合のみ使う。最初の文。空ならNULL
-    Node *next; // ブロックの中の次の文。最後の文ならNULL
+    Node *next; // ブロックの中の次の文、または次の引数。最後ならNULL
+
+    // kindがND_CALLの場合のみ使う
+    char *funcname; // 関数名の先頭（入力文字列の中を指す）
+    int funcname_len;
+    Node *args; // 最初の引数。nextでつながる。なければNULL
 
     int val; // kindがND_NUMの場合のみ使う
     int offset; // kindがND_LVARの場合のみ使う。RBPからの距離
@@ -86,18 +92,27 @@ struct LVar {
     int offset; // RBPからの距離
 };
 
+// 関数
+typedef struct Function Function;
+struct Function {
+    Function *next; // 次の関数。最後ならNULL
+    char *name;     // 関数名の先頭（入力文字列の中を指す）
+    int name_len;
+    Node *params;   // 最初の仮引数（ND_LVAR）。nextでつながる。なければNULL
+    Node *body;     // 関数の本体（ND_BLOCK）
+    int stack_size; // ローカル変数の領域の大きさ
+};
+
 extern char *user_input; // 入力プログラム
 extern Token *token;     // 現在着目しているトークン
-extern LVar *locals;     // ローカル変数のリスト。先頭が最後に追加した変数
-extern Node *code[];     // 文ごとのAST。最後の文の次はNULL
 
 void error(char *fmt, ...);
 void error_at(char *loc, char *fmt, ...);
 Token *tokenize();
-void program();
+Function *program();
 
 //
 // codegen.c
 //
 
-void codegen();
+void codegen(Function *prog);
