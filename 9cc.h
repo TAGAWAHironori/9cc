@@ -1,0 +1,90 @@
+#pragma once
+
+#include <ctype.h>
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+//
+// parse.c
+//
+
+// トークンの種類
+typedef enum {
+    TK_RESERVED, // 記号
+    TK_IDENT, // 識別子（変数名）
+    TK_RETURN, // return
+    TK_IF, // if
+    TK_ELSE, // else
+    TK_NUM, // 整数トークン
+    TK_EOF, // 入力の終わりを示すトークン
+} TokenKind;
+
+typedef struct Token Token;
+
+struct Token {
+    TokenKind kind; // トークンの型
+    Token *next;    // 次の入力トークン
+    int val;        // kindがTK_NUMの場合、その数値
+    char *str;      // トークン文字列
+    int len;        // トークンの長さ
+};
+
+typedef enum {
+    ND_ADD, // +
+    ND_SUB, // -
+    ND_MUL, // *
+    ND_DIV, // /
+    ND_EQ,  // ==
+    ND_NE,  // !=
+    ND_LT,  // <
+    ND_LE,  // <=
+    ND_ASSIGN, // = （代入）
+    ND_LVAR, // ローカル変数
+    ND_RETURN, // return文。lhsが返す値の式
+    ND_IF, // if文
+    ND_NUM, // 整数
+} NodeKind;
+
+// AST node type
+typedef struct Node Node;
+struct Node {
+    NodeKind kind; // ノードの型
+    Node *lhs; // 左辺
+    Node *rhs; // 右辺
+
+    // kindがND_IFの場合のみ使う
+    Node *cond; // 条件式
+    Node *then; // 条件が真のときの文
+    Node *els;  // 条件が偽のときの文。elseがなければNULL
+
+    int val; // kindがND_NUMの場合のみ使う
+    int offset; // kindがND_LVARの場合のみ使う。RBPからの距離
+};
+
+// ローカル変数。名前とスタック上の場所の対応を連結リストで覚えておく
+typedef struct LVar LVar;
+struct LVar {
+    LVar *next; // 次の変数。なければNULL
+    char *name; // 変数名の先頭（入力文字列の中を指す）
+    int len;    // 変数名の長さ
+    int offset; // RBPからの距離
+};
+
+extern char *user_input; // 入力プログラム
+extern Token *token;     // 現在着目しているトークン
+extern LVar *locals;     // ローカル変数のリスト。先頭が最後に追加した変数
+extern Node *code[];     // 文ごとのAST。最後の文の次はNULL
+
+void error(char *fmt, ...);
+void error_at(char *loc, char *fmt, ...);
+Token *tokenize();
+void program();
+
+//
+// codegen.c
+//
+
+void codegen();

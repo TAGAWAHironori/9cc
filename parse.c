@@ -1,32 +1,21 @@
-#include <ctype.h>
-#include <stdarg.h>
-#include <stdbool.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
-// トークンの種類
-typedef enum {
-    TK_RESERVED, // 記号
-    TK_NUM, // 整数トークン
-    TK_EOF, // 入力の終わりを示すトークン
-} TokenKind;
-
-typedef struct Token Token;
-
-struct Token {
-    TokenKind kind; // トークンの型
-    Token *next;    // 次の入力トークン
-    int val;        // kindがTK_NUMの場合、その数値
-    char *str;      // トークン文字列
-    int len;        // トークンの長さ
-};
+#include "9cc.h"
 
 // 入力プログラム
 char *user_input;
 
 // 現在着目しているトークン
 Token *token;
+
+// ローカル変数のリスト
+LVar *locals;
+
+// 文ごとのAST。末尾のNULLの分だけ1つ多く確保する
+#define MAX_STMTS 100
+Node *code[MAX_STMTS + 1];
+
+//
+// Tokenizer
+//
 
 // エラーを報告するための関数
 // printfと同じ引数を取る
@@ -73,6 +62,25 @@ void expect(char *op) {
     token = token->next;
 }
 
+// 次のトークンが指定した種類の場合、トークンを1つ読み進めて真を返す。
+// それ以外の場合には偽を返す。
+bool consume_kind(TokenKind kind) {
+    if (token->kind != kind)
+        return false;
+    token = token->next;
+    return true;
+}
+
+// 次のトークンが識別子の場合、トークンを1つ読み進めてそのトークンを返す。
+// それ以外の場合にはNULLを返す。
+Token *consume_ident() {
+    if (token->kind != TK_IDENT)
+        return NULL;
+    Token *tok = token;
+    token = token->next;
+    return tok;
+}
+
 // 次のトークンが数値の場合、トークンを1つ読み進めてその数値を返す。
 // それ以外の場合にはエラーを報告する。
 int expect_number() {
@@ -101,6 +109,33 @@ bool startswith(char *p, char *q) {
     return memcmp(p, q, strlen(q)) == 0;
 }
 
+// 変数名の1文字目に使える文字か
+bool is_ident1(char c) {
+    return isalpha((unsigned char)c) || c == '_';
+}
+
+// 変数名の2文字目以降に使える文字か
+bool is_ident2(char c) {
+    return is_ident1(c) || isdigit((unsigned char)c);
+}
+
+// 単語の種類を返す。予約語でなければ変数名（TK_IDENT）とみなす
+TokenKind word_kind(char *p, int len) {
+    static struct {
+        char *name;
+        TokenKind kind;
+    } keywords[] = {
+        {"return", TK_RETURN},
+        {"if", TK_IF},
+        {"else", TK_ELSE},
+    };
+
+    for (int i = 0; i < sizeof(keywords) / sizeof(*keywords); i++)
+        if (strlen(keywords[i].name) == len && !memcmp(p, keywords[i].name, len))
+            return keywords[i].kind;
+    return TK_IDENT;
+}
+
 // 入力文字列pをトークナイズしてそれを返す
 Token *tokenize() {
     char *p = user_input;
@@ -124,11 +159,22 @@ Token *tokenize() {
         }
         
         // 一文字の演算子
-        if (strchr("+=*/()<>", *p)) {
+        if (strchr("+-*/()<>=;", *p)) {
             cur = new_token(TK_RESERVED, cur, p, 1);
+            p++;
             continue;
         }
         
+        // 変数名または予約語。使える文字が続く限り読む
+        if (is_ident1(*p)) {
+            char *q = p;
+            while (is_ident2(*p))
+                p++;
+            int len = p - q;
+            cur = new_token(word_kind(q, len), cur, q, len);
+            continue;
+        }
+
         // 数字
         if (isdigit(*p)) {
             cur = new_token(TK_NUM, cur, p, 0);
@@ -144,31 +190,9 @@ Token *tokenize() {
     return head.next;
 }
 
-
 //
 // Parser
 //
-
-typedef enum {
-    ND_ADD, // +
-    ND_SUB, // -
-    ND_MUL, // *
-    ND_DIV, // /
-    ND_EQ,  // ==
-    ND_NE,  // !=
-    ND_LT,  // <
-    ND_LE,  // <=
-    ND_NUM, // 整数
-} NodeKind;
-
-// AST node type
-typedef struct Node Node;
-struct Node {
-    NodeKind kind; // ノードの型
-    Node *lhs; // 左辺
-    Node *rhs; // 右辺
-    int val; // kindがND_NUMの場合のみ使う
-};
 
 // ノード
 Node *new_node(NodeKind kind) {
@@ -192,7 +216,28 @@ Node *new_num(int val) {
     return node;
 }
 
+// 変数を名前で検索する。見つからなければNULLを返す
+LVar *find_lvar(Token *tok) {
+    for (LVar *var = locals; var; var = var->next)
+        if (var->len == tok->len && !memcmp(tok->str, var->name, var->len))
+            return var;
+    return NULL;
+}
+
+// 新しい変数をリストの先頭に追加し、直前の変数の次の8バイトを割り当てる
+LVar *new_lvar(Token *tok) {
+    LVar *var = calloc(1, sizeof(LVar));
+    var->next = locals;
+    var->name = tok->str;
+    var->len = tok->len;
+    var->offset = (locals ? locals->offset : 0) + 8;
+    locals = var;
+    return var;
+}
+
+Node *stmt();
 Node *expr();
+Node *assign();
 Node *equality();
 Node *relational();
 Node *add();
@@ -200,9 +245,53 @@ Node *mul();
 Node *unary();
 Node *primary();
 
-// expr = equality
+// program = stmt*
+void program() {
+    int i = 0;
+    while (!at_eof()) {
+        if (i == MAX_STMTS)
+            error_at(token->str, "文が多すぎます");
+        code[i++] = stmt();
+    }
+    code[i] = NULL;
+}
+
+// stmt = "return" expr ";"
+//      | "if" "(" expr ")" stmt ("else" stmt)?
+//      | expr ";"
+Node *stmt() {
+    Node *node;
+
+    if (consume_kind(TK_IF)) {
+        node = new_node(ND_IF);
+        expect("(");
+        node->cond = expr();
+        expect(")");
+        node->then = stmt();
+        if (consume_kind(TK_ELSE))
+            node->els = stmt();
+        return node;
+    }
+
+    if (consume_kind(TK_RETURN))
+        node = new_binary(ND_RETURN, expr(), NULL);
+    else
+        node = expr();
+    expect(";");
+    return node;
+}
+
+// expr = assign
 Node *expr() {
-    return equality();
+    return assign();
+}
+
+// assign = equality ("=" assign)?
+Node *assign() {
+    Node *node = equality();
+    if (consume("="))
+        node = new_binary(ND_ASSIGN, node, assign());
+    return node;
 }
 
 // equality = relational ("==" relational | "!=" relational)*
@@ -267,16 +356,16 @@ Node *mul() {
     }
 }
 
-// unary = ("+" | "-")? primary
+// unary = ("+" | "-") unary | primary
 Node *unary() {
     if (consume("+"))
-        return primary();
+        return unary();
     if (consume("-"))
-        return new_binary(ND_SUB, new_num(0), primary());
+        return new_binary(ND_SUB, new_num(0), unary());
     return primary();
 }
 
-// primary = num | "(" expr ")"
+// primary = num | ident | "(" expr ")"
 Node *primary() {
     // 次のトークンが"("なら、"(" expr ")"のはず
     if (consume("(")) {
@@ -285,83 +374,18 @@ Node *primary() {
         return node;
     }
 
+    // 変数。初めて出てきた名前なら場所を割り当て、2回目以降は同じ場所を使う
+    Token *tok = consume_ident();
+    if (tok) {
+        LVar *var = find_lvar(tok);
+        if (!var)
+            var = new_lvar(tok);
+
+        Node *node = new_node(ND_LVAR);
+        node->offset = var->offset;
+        return node;
+    }
+
     // そうでなければ数値のはず
     return new_num(expect_number());
-}
-
-// スタックマシン
-void gen(Node *node) {
-    if (node->kind == ND_NUM) {
-        printf("    push %d\n", node->val);
-        return;
-    }
-
-    gen(node->lhs);
-    gen(node->rhs);
-
-    printf("    pop rdi\n");
-    printf("    pop rax\n");
-
-    switch (node->kind) {
-    case ND_ADD:
-        printf("    add rax, rdi\n");
-        break;
-    case ND_SUB:
-        printf("    sub rax, rdi\n");
-        break;
-    case ND_MUL:
-        printf("    imul rax, rdi\n");
-        break;
-    case ND_DIV:
-        printf("    cqo\n");
-        printf("    idiv rdi\n");
-        // idiv は符号あり除算を行う
-        break;
-    case ND_EQ:
-        printf("    cmp rax, rdi\n");
-        printf("    sete al\n");
-        printf("    movzb rax, al\n");
-        break;
-    case ND_NE:
-        printf("    cmp rax, rdi\n");
-        printf("    setne al\n");
-        printf("    movzb rax, al\n");
-        break;
-    case ND_LT:
-        printf("    cmp rax, rdi\n");
-        printf("    setl al\n");
-        printf("    movzb rax, al\n");
-        break;
-    case ND_LE:
-        printf("    cmp rax, rdi\n");
-        printf("    setle al\n");
-        printf("    movzb rax, al\n");
-        break;
-    }
-
-    printf("    push rax\n");
-}
-
-int main(int argc, char **argv) {
-    if (argc != 2)
-        error("%s:引数の個数が正しくありません\n", argv[0]);
-
-    // トークナイズしてパースする
-    user_input = argv[1];
-    token = tokenize();
-    Node *node = expr();
-
-    // アセンブリの前半部部を出力
-    printf(".intel_syntax noprefix\n");
-    printf(".globl main\n");
-    printf("main:\n");
-
-    // 抽象構文木ASTを下りながらコード生成
-    gen(node);
-
-    // スタックトップに式全体の値が残っているはずなので
-    // それをRAXにロードして関数からの返り値とする
-    printf("    pop rax\n");
-    printf("    ret\n");
-    return 0;
 }
