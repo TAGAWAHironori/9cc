@@ -98,4 +98,14 @@ assert 8 'i=0; for (;;) if (i==8) return i; else i=i+1;'
 assert 12 's=0; for (i=0; i<3; i=i+1) for (j=0; j<4; j=j+1) s=s+1; return s;'
 assert 7 'for1=7; return for1;'
 
+assert 3 '{ 1; 2; 3; }'
+assert 6 '{ a=1; b=2; c=3; } return a+b+c;'
+assert 10 'a=0; b=0; while (a<5) { a=a+1; b=b+2; } return b;'
+assert 45 's=0; for (i=0; i<10; i=i+1) { t=i; s=s+t; } return s;'
+assert 3 'a=1; if (a) { b=1; c=2; } else { b=5; c=6; } return b+c;'
+assert 11 'a=0; if (a) { b=1; c=2; } else { b=5; c=6; } return b+c;'
+assert 5 '{{{ return 5; }}}'
+assert 4 'a=4; {} while (0) {} return a;'
+assert 3 'a=0; while (1) { a=a+1; if (a==3) { return a; } }'
+
 echo OK

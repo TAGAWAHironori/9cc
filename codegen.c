@@ -144,6 +144,11 @@ void gen_stmt(Node *node) {
         printf(".Lend%d:\n", id);
         return;
     }
+    case ND_BLOCK:
+        // 中の文を順に生成する
+        for (Node *n = node->body; n; n = n->next)
+            gen_stmt(n);
+        return;
     default:
         // 式だけの文。値がスタックに1つ残るので取り出しておく
         gen(node);

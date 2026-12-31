@@ -161,7 +161,7 @@ Token *tokenize() {
         }
         
         // 一文字の演算子
-        if (strchr("+-*/()<>=;", *p)) {
+        if (strchr("+-*/()<>=;{}", *p)) {
             cur = new_token(TK_RESERVED, cur, p, 1);
             p++;
             continue;
@@ -262,6 +262,7 @@ void program() {
 //      | "if" "(" expr ")" stmt ("else" stmt)?
 //      | "while" "(" expr ")" stmt
 //      | "for" "(" expr? ";" expr? ";" expr? ")" stmt
+//      | "{" stmt* "}"
 //      | expr ";"
 Node *stmt() {
     Node *node;
@@ -303,6 +304,18 @@ Node *stmt() {
             expect(")");
         }
         node->then = stmt();
+        return node;
+    }
+
+    if (consume("{")) {
+        node = new_node(ND_BLOCK);
+        Node **tail = &node->body; // 次に読んだ文をつなぐ場所
+        while (!consume("}")) {
+            if (at_eof())
+                error_at(token->str, "\"}\"がありません");
+            *tail = stmt();
+            tail = &(*tail)->next;
+        }
         return node;
     }
 
