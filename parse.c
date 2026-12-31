@@ -157,7 +157,7 @@ Token *tokenize() {
         }
         
         // 一文字の演算子
-        if (strchr("+-*/()<>=;{},", *p)) {
+        if (strchr("+-*/()<>=;{},&", *p)) {
             cur = new_token(TK_RESERVED, cur, p, 1);
             p++;
             continue;
@@ -460,12 +460,16 @@ Node *mul() {
     }
 }
 
-// unary = ("+" | "-") unary | primary
+// unary = ("+" | "-" | "*" | "&") unary | primary
 Node *unary() {
     if (consume("+"))
         return unary();
     if (consume("-"))
         return new_binary(ND_SUB, new_num(0), unary());
+    if (consume("*"))
+        return new_binary(ND_DEREF, unary(), NULL);
+    if (consume("&"))
+        return new_binary(ND_ADDR, unary(), NULL);
     return primary();
 }
 
