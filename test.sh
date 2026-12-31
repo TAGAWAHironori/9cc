@@ -67,4 +67,17 @@ assert 14 'a=3; b=5*6-8; return a+b/2;'
 assert 3 'a=3; return a; a=10;'
 assert 7 'returnx=7; return returnx;'
 
+assert 2 'a=1; b=0; if (a) b=2; return b;'
+assert 0 'a=0; b=0; if (a) b=2; return b;'
+assert 1 'a=5; if (a) b=1; else b=2; return b;'
+assert 2 'a=0; if (a) b=1; else b=2; return b;'
+assert 3 'if (1<2) return 3; return 4;'
+assert 4 'if (1>2) return 3; return 4;'
+assert 2 'a=2; if (a==1) return 1; else if (a==2) return 2; else return 3;'
+assert 3 'a=9; if (a==1) return 1; else if (a==2) return 2; else return 3;'
+assert 5 'a=5; if (1) if (0) a=6; else a=a; return a;'
+assert 7 'a=5; if (1) if (0) a=6; else a=7; return a;'
+assert 5 'a=5; if (0) if (0) a=6; else a=7; return a;'
+assert 9 'iff=4; else1=5; return iff+else1;'
+
 echo OK

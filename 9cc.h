@@ -16,6 +16,8 @@ typedef enum {
     TK_RESERVED, // 記号
     TK_IDENT, // 識別子（変数名）
     TK_RETURN, // return
+    TK_IF, // if
+    TK_ELSE, // else
     TK_NUM, // 整数トークン
     TK_EOF, // 入力の終わりを示すトークン
 } TokenKind;
@@ -42,6 +44,7 @@ typedef enum {
     ND_ASSIGN, // = （代入）
     ND_LVAR, // ローカル変数
     ND_RETURN, // return文。lhsが返す値の式
+    ND_IF, // if文
     ND_NUM, // 整数
 } NodeKind;
 
@@ -51,6 +54,12 @@ struct Node {
     NodeKind kind; // ノードの型
     Node *lhs; // 左辺
     Node *rhs; // 右辺
+
+    // kindがND_IFの場合のみ使う
+    Node *cond; // 条件式
+    Node *then; // 条件が真のときの文
+    Node *els;  // 条件が偽のときの文。elseがなければNULL
+
     int val; // kindがND_NUMの場合のみ使う
     int offset; // kindがND_LVARの場合のみ使う。RBPからの距離
 };

@@ -119,6 +119,23 @@ bool is_ident2(char c) {
     return is_ident1(c) || isdigit((unsigned char)c);
 }
 
+// 単語の種類を返す。予約語でなければ変数名（TK_IDENT）とみなす
+TokenKind word_kind(char *p, int len) {
+    static struct {
+        char *name;
+        TokenKind kind;
+    } keywords[] = {
+        {"return", TK_RETURN},
+        {"if", TK_IF},
+        {"else", TK_ELSE},
+    };
+
+    for (int i = 0; i < sizeof(keywords) / sizeof(*keywords); i++)
+        if (strlen(keywords[i].name) == len && !memcmp(p, keywords[i].name, len))
+            return keywords[i].kind;
+    return TK_IDENT;
+}
+
 // 入力文字列pをトークナイズしてそれを返す
 Token *tokenize() {
     char *p = user_input;
@@ -148,15 +165,13 @@ Token *tokenize() {
             continue;
         }
         
-        // 変数名またはreturn。使える文字が続く限り読む
+        // 変数名または予約語。使える文字が続く限り読む
         if (is_ident1(*p)) {
             char *q = p;
             while (is_ident2(*p))
                 p++;
             int len = p - q;
-            // 単語全体がreturnのときだけ予約語とみなす（returnxは変数名）
-            bool is_return = len == 6 && !memcmp(q, "return", 6);
-            cur = new_token(is_return ? TK_RETURN : TK_IDENT, cur, q, len);
+            cur = new_token(word_kind(q, len), cur, q, len);
             continue;
         }
 
@@ -241,9 +256,23 @@ void program() {
     code[i] = NULL;
 }
 
-// stmt = "return" expr ";" | expr ";"
+// stmt = "return" expr ";"
+//      | "if" "(" expr ")" stmt ("else" stmt)?
+//      | expr ";"
 Node *stmt() {
     Node *node;
+
+    if (consume_kind(TK_IF)) {
+        node = new_node(ND_IF);
+        expect("(");
+        node->cond = expr();
+        expect(")");
+        node->then = stmt();
+        if (consume_kind(TK_ELSE))
+            node->els = stmt();
+        return node;
+    }
+
     if (consume_kind(TK_RETURN))
         node = new_binary(ND_RETURN, expr(), NULL);
     else
