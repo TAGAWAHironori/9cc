@@ -4,7 +4,7 @@ assert() {
     input="$2"
 
     ./9cc "$input" > tmp.s
-    cc -o tmp tmp.s
+    cc -o tmp tmp.s tmp_helper.o
     ./tmp
     actual="$?"
 
@@ -15,6 +15,9 @@ assert() {
         exit 1
     fi 
 }
+
+# 関数呼び出しのテストで使う関数
+cc -c -o tmp_helper.o test_helper.c || exit 1
 
 assert 0 '0;'
 assert 42 '42;'
@@ -107,5 +110,20 @@ assert 11 'a=0; if (a) { b=1; c=2; } else { b=5; c=6; } return b+c;'
 assert 5 '{{{ return 5; }}}'
 assert 4 'a=4; {} while (0) {} return a;'
 assert 3 'a=0; while (1) { a=a+1; if (a==3) { return a; } }'
+
+assert 3 'ret3();'
+assert 8 'return plus(3, 5);'
+assert 2 'return minus(5, 3);'
+assert 6 'return plus(1, 2+3);'
+assert 91 'return weighted6(1, 2, 3, 4, 5, 6);'
+assert 10 'return plus(plus(1, 2), plus(3, 4));'
+assert 7 'a=3; b=4; return plus(a, b);'
+assert 5 'ret3=2; return ret3()+ret3;'
+assert 1 'return is_aligned();'
+assert 1 'a=1; return is_aligned();'
+assert 2 'return 1+is_aligned();'
+assert 3 'return 1+(1+is_aligned());'
+assert 4 'return plus(3, is_aligned());'
+assert 10 's=0; for (i=0; i<5; i=i+1) { s=plus(s, i); } return s;'
 
 echo OK

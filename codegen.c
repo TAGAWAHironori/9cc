@@ -1,5 +1,7 @@
 #include "9cc.h"
 
+void gen(Node *node);
+
 // 変数のアドレスをスタックに積む
 void gen_lval(Node *node) {
     if (node->kind != ND_LVAR)
@@ -17,6 +19,44 @@ void gen_epilogue() {
     printf("    ret\n");
 }
 
+// 引数を渡すレジスタ。x86-64のLinuxの呼び出し規約で決まっている
+static char *arg_regs[] = {"rdi", "rsi", "rdx", "rcx", "r8", "r9"};
+
+// 関数呼び出しのコードを生成する。返り値がスタックに積まれる
+void gen_call(Node *node) {
+    static int label_count = 0;
+    int id = label_count++;
+
+    // 先に全ての引数を計算してスタックに積む
+    // （計算中にRDIなどを使うので、1つずつレジスタに入れると壊れてしまう）
+    int nargs = 0;
+    for (Node *arg = node->args; arg; arg = arg->next) {
+        gen(arg);
+        nargs++;
+    }
+
+    // 最後の引数が一番上にあるので、後ろから順にレジスタへ移す
+    for (int i = nargs - 1; i >= 0; i--)
+        printf("    pop %s\n", arg_regs[i]);
+
+    // callの時点でRSPは16の倍数でなければならない
+    // 計算途中の値が積まれているとずれるので、その場合だけ8バイト調整する
+    // ALは可変長引数の関数のための決まりで、0にしておく
+    printf("    mov rax, rsp\n");
+    printf("    and rax, 15\n");
+    printf("    jnz .Lcall%d\n", id);
+    printf("    mov eax, 0\n");
+    printf("    call %.*s\n", node->funcname_len, node->funcname);
+    printf("    jmp .Lcallend%d\n", id);
+    printf(".Lcall%d:\n", id);
+    printf("    sub rsp, 8\n");
+    printf("    mov eax, 0\n");
+    printf("    call %.*s\n", node->funcname_len, node->funcname);
+    printf("    add rsp, 8\n");
+    printf(".Lcallend%d:\n", id);
+    printf("    push rax\n"); // 返り値はRAXに入っている
+}
+
 // 式のコードを生成する。実行すると、式の値がスタックに1つ積まれる
 void gen(Node *node) {
     switch (node->kind) {
@@ -29,6 +69,9 @@ void gen(Node *node) {
         printf("    pop rax\n");
         printf("    mov rax, [rax]\n");
         printf("    push rax\n");
+        return;
+    case ND_CALL:
+        gen_call(node);
         return;
     case ND_ASSIGN:
         gen_lval(node->lhs);

@@ -45,6 +45,7 @@ typedef enum {
     ND_LE,  // <=
     ND_ASSIGN, // = （代入）
     ND_LVAR, // ローカル変数
+    ND_CALL, // 関数呼び出し
     ND_RETURN, // return文。lhsが返す値の式
     ND_IF, // if文
     ND_WHILE, // while文
@@ -71,7 +72,12 @@ struct Node {
 
     // ブロックの中の文は、bodyから始まりnextでつながる連結リストにする
     Node *body; // kindがND_BLOCKの場合のみ使う。最初の文。空ならNULL
-    Node *next; // ブロックの中の次の文。最後の文ならNULL
+    Node *next; // ブロックの中の次の文、または次の引数。最後ならNULL
+
+    // kindがND_CALLの場合のみ使う
+    char *funcname; // 関数名の先頭（入力文字列の中を指す）
+    int funcname_len;
+    Node *args; // 最初の引数。nextでつながる。なければNULL
 
     int val; // kindがND_NUMの場合のみ使う
     int offset; // kindがND_LVARの場合のみ使う。RBPからの距離

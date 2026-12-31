@@ -161,7 +161,7 @@ Token *tokenize() {
         }
         
         // 一文字の演算子
-        if (strchr("+-*/()<>=;{}", *p)) {
+        if (strchr("+-*/()<>=;{},", *p)) {
             cur = new_token(TK_RESERVED, cur, p, 1);
             p++;
             continue;
@@ -411,7 +411,32 @@ Node *unary() {
     return primary();
 }
 
-// primary = num | ident | "(" expr ")"
+// 引数をレジスタで渡せる個数の上限
+#define MAX_ARGS 6
+
+// 関数名と"("を読んだ後の、残りの部分を読む
+// call = ident "(" (expr ("," expr)*)? ")"
+Node *call(Token *name) {
+    Node *node = new_node(ND_CALL);
+    node->funcname = name->str;
+    node->funcname_len = name->len;
+
+    if (consume(")"))
+        return node;
+
+    Node **tail = &node->args; // 次に読んだ引数をつなぐ場所
+    int nargs = 0;
+    do {
+        if (nargs++ == MAX_ARGS)
+            error_at(token->str, "引数は%d個までです", MAX_ARGS);
+        *tail = expr();
+        tail = &(*tail)->next;
+    } while (consume(","));
+    expect(")");
+    return node;
+}
+
+// primary = num | ident | call | "(" expr ")"
 Node *primary() {
     // 次のトークンが"("なら、"(" expr ")"のはず
     if (consume("(")) {
@@ -420,9 +445,13 @@ Node *primary() {
         return node;
     }
 
-    // 変数。初めて出てきた名前なら場所を割り当て、2回目以降は同じ場所を使う
+    // 識別子。直後に"("があれば関数呼び出し、なければ変数
+    // 変数は、初めて出てきた名前なら場所を割り当て、2回目以降は同じ場所を使う
     Token *tok = consume_ident();
     if (tok) {
+        if (consume("("))
+            return call(tok);
+
         LVar *var = find_lvar(tok);
         if (!var)
             var = new_lvar(tok);
