@@ -14,6 +14,7 @@
 // トークンの種類
 typedef enum {
     TK_RESERVED, // 記号
+    TK_IDENT, // 識別子（変数名）
     TK_NUM, // 整数トークン
     TK_EOF, // 入力の終わりを示すトークン
 } TokenKind;
@@ -37,6 +38,8 @@ typedef enum {
     ND_NE,  // !=
     ND_LT,  // <
     ND_LE,  // <=
+    ND_ASSIGN, // = （代入）
+    ND_LVAR, // ローカル変数
     ND_NUM, // 整数
 } NodeKind;
 
@@ -47,18 +50,20 @@ struct Node {
     Node *lhs; // 左辺
     Node *rhs; // 右辺
     int val; // kindがND_NUMの場合のみ使う
+    int offset; // kindがND_LVARの場合のみ使う。RBPからの距離
 };
 
 extern char *user_input; // 入力プログラム
 extern Token *token;     // 現在着目しているトークン
+extern Node *code[];     // 文ごとのAST。最後の文の次はNULL
 
 void error(char *fmt, ...);
 void error_at(char *loc, char *fmt, ...);
 Token *tokenize();
-Node *expr();
+void program();
 
 //
 // codegen.c
 //
 
-void codegen(Node *node);
+void codegen();

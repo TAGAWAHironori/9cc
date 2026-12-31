@@ -6,6 +6,10 @@ char *user_input;
 // 現在着目しているトークン
 Token *token;
 
+// 文ごとのAST。末尾のNULLの分だけ1つ多く確保する
+#define MAX_STMTS 100
+Node *code[MAX_STMTS + 1];
+
 //
 // Tokenizer
 //
@@ -53,6 +57,16 @@ void expect(char *op) {
         memcmp(token->str, op, token->len))
         error_at(token->str, "\"%s\"ではありません", op);
     token = token->next;
+}
+
+// 次のトークンが識別子の場合、トークンを1つ読み進めてそのトークンを返す。
+// それ以外の場合にはNULLを返す。
+Token *consume_ident() {
+    if (token->kind != TK_IDENT)
+        return NULL;
+    Token *tok = token;
+    token = token->next;
+    return tok;
 }
 
 // 次のトークンが数値の場合、トークンを1つ読み進めてその数値を返す。
@@ -106,12 +120,19 @@ Token *tokenize() {
         }
         
         // 一文字の演算子
-        if (strchr("+-*/()<>", *p)) {
+        if (strchr("+-*/()<>=;", *p)) {
             cur = new_token(TK_RESERVED, cur, p, 1);
             p++;
             continue;
         }
         
+        // 1文字の変数名
+        if ('a' <= *p && *p <= 'z') {
+            cur = new_token(TK_IDENT, cur, p, 1);
+            p++;
+            continue;
+        }
+
         // 数字
         if (isdigit(*p)) {
             cur = new_token(TK_NUM, cur, p, 0);
@@ -153,6 +174,9 @@ Node *new_num(int val) {
     return node;
 }
 
+Node *stmt();
+Node *expr();
+Node *assign();
 Node *equality();
 Node *relational();
 Node *add();
@@ -160,9 +184,35 @@ Node *mul();
 Node *unary();
 Node *primary();
 
-// expr = equality
+// program = stmt*
+void program() {
+    int i = 0;
+    while (!at_eof()) {
+        if (i == MAX_STMTS)
+            error_at(token->str, "文が多すぎます");
+        code[i++] = stmt();
+    }
+    code[i] = NULL;
+}
+
+// stmt = expr ";"
+Node *stmt() {
+    Node *node = expr();
+    expect(";");
+    return node;
+}
+
+// expr = assign
 Node *expr() {
-    return equality();
+    return assign();
+}
+
+// assign = equality ("=" assign)?
+Node *assign() {
+    Node *node = equality();
+    if (consume("="))
+        node = new_binary(ND_ASSIGN, node, assign());
+    return node;
 }
 
 // equality = relational ("==" relational | "!=" relational)*
@@ -236,12 +286,20 @@ Node *unary() {
     return primary();
 }
 
-// primary = num | "(" expr ")"
+// primary = num | ident | "(" expr ")"
 Node *primary() {
     // 次のトークンが"("なら、"(" expr ")"のはず
     if (consume("(")) {
         Node *node = expr();
         expect(")");
+        return node;
+    }
+
+    // 変数。aはRBP-8、bはRBP-16、…、zはRBP-208に置く
+    Token *tok = consume_ident();
+    if (tok) {
+        Node *node = new_node(ND_LVAR);
+        node->offset = (tok->str[0] - 'a' + 1) * 8;
         return node;
     }
 
