@@ -257,14 +257,15 @@ Token *tokenize() {
             startswith(p, "<=") || startswith(p, ">=") ||
             startswith(p, "+=") || startswith(p, "-=") ||
             startswith(p, "*=") || startswith(p, "/=") ||
-            startswith(p, "++") || startswith(p, "--")) {
+            startswith(p, "++") || startswith(p, "--") ||
+            startswith(p, "&&") || startswith(p, "||")) {
                 cur = new_token(TK_RESERVED, cur, p, 2);
                 p += 2;
                 continue;
         }
         
         // 一文字の演算子
-        if (strchr("+-*/()<>=;{},&[]", *p)) {
+        if (strchr("+-*/()<>=;{},&[]!", *p)) {
             cur = new_token(TK_RESERVED, cur, p, 1);
             p++;
             continue;
@@ -582,6 +583,8 @@ Node *declaration();
 Node *stmt();
 Node *expr();
 Node *assign();
+Node *logor();
+Node *logand();
 Node *equality();
 Node *relational();
 Node *add();
@@ -872,10 +875,10 @@ Node *expr() {
     return assign();
 }
 
-// assign = equality (("=" | "+=" | "-=" | "*=" | "/=") assign)?
+// assign = logor (("=" | "+=" | "-=" | "*=" | "/=") assign)?
 Node *assign() {
     char *loc = token->str;
-    Node *node = equality();
+    Node *node = logor();
     if (consume("=")) {
         if (node->type->kind == TY_ARRAY)
             error_at(loc, "配列そのものには代入できません");
@@ -889,6 +892,22 @@ Node *assign() {
         return new_op_assign('*', node, assign(), loc);
     if (consume("/="))
         return new_op_assign('/', node, assign(), loc);
+    return node;
+}
+
+// logor = logand ("||" logand)*
+Node *logor() {
+    Node *node = logand();
+    while (consume("||"))
+        node = new_binary(ND_OR, node, logand());
+    return node;
+}
+
+// logand = equality ("&&" equality)*
+Node *logand() {
+    Node *node = equality();
+    while (consume("&&"))
+        node = new_binary(ND_AND, node, equality());
     return node;
 }
 
@@ -967,7 +986,7 @@ Node *size() {
     return new_num(size_of(unary()->type));
 }
 
-// unary = ("+" | "-" | "*" | "&" | "++" | "--") unary | size | postfix
+// unary = ("+" | "-" | "*" | "&" | "!" | "++" | "--") unary | size | postfix
 Node *unary() {
     if (consume_kind(TK_SIZEOF))
         return size();
@@ -985,6 +1004,9 @@ Node *unary() {
     }
     if (consume("&"))
         return new_addr(unary());
+    // !a は a == 0 と同じ
+    if (consume("!"))
+        return new_binary(ND_EQ, unary(), new_num(0));
     // ++a は a += 1 と同じ
     if (consume("++"))
         return new_op_assign('+', unary(), new_num(1), loc);

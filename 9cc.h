@@ -49,6 +49,8 @@ typedef enum {
     ND_NE,  // !=
     ND_LT,  // <
     ND_LE,  // <=
+    ND_AND, // &&
+    ND_OR,  // ||
     ND_ASSIGN, // = （代入）
     ND_COMMA, // lhsを計算して捨て、rhsを計算する。値はrhsの値
     ND_LVAR, // ローカル変数

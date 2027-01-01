@@ -103,6 +103,30 @@ void gen_call(Node *node) {
     printf("    push rax\n");
 }
 
+// &&と||のコードを生成する。結果は0か1になる
+// 左辺だけで結果が決まるときは、右辺を計算せずに飛ばす
+void gen_logical(Node *node) {
+    static int label_count = 0;
+    int id = label_count++;
+    // &&は偽（0）が、||は真（0以外）が見つかった時点で結果が決まる
+    char *jump = node->kind == ND_AND ? "je" : "jne";
+    int decided = node->kind == ND_AND ? 0 : 1;
+
+    gen(node->lhs);
+    printf("    pop rax\n");
+    printf("    cmp rax, 0\n");
+    printf("    %s .Ldecided%d\n", jump, id);
+    gen(node->rhs);
+    printf("    pop rax\n");
+    printf("    cmp rax, 0\n");
+    printf("    %s .Ldecided%d\n", jump, id);
+    printf("    push %d\n", !decided);
+    printf("    jmp .Llogend%d\n", id);
+    printf(".Ldecided%d:\n", id);
+    printf("    push %d\n", decided);
+    printf(".Llogend%d:\n", id);
+}
+
 // 式のコードを生成する。実行すると、式の値がスタックに1つ積まれる
 void gen(Node *node) {
     switch (node->kind) {
@@ -126,6 +150,10 @@ void gen(Node *node) {
         return;
     case ND_CALL:
         gen_call(node);
+        return;
+    case ND_AND:
+    case ND_OR:
+        gen_logical(node);
         return;
     case ND_COMMA:
         gen(node->lhs);
