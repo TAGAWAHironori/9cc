@@ -224,6 +224,21 @@ assert 7 'int main() { int x; int *a[2]; x=7; *(a+1)=&x; return **(a+1); }'
 assert 12 'int main() { int a[2]; write2(a); return *a*10+*(a+1); }'
 assert 57 'int main() { int a[2]; *a=5; *(a+1)=7; return read2(a); }'
 
+assert 6 'int main() { int a[3]; a[0]=1; a[1]=2; a[2]=3; return a[0]+a[1]+a[2]; }'
+assert 3 'int main() { int a[2]; a[0]=1; a[1]=2; int *p; p=a; return p[0]+p[1]; }'
+assert 7 'int main() { int a[3]; a[2]=7; return *(a+2); }'
+assert 7 'int main() { int a[3]; 2[a]=7; return a[2]; }'
+assert 5 'int main() { int a[3]; int i; i=1; a[i+1]=5; return a[2]; }'
+assert 2 'int main() { int a[3]; return &a[2]-a; }'
+assert 4 'int main() { int a[3]; return sizeof a[0]; }'
+assert 9 'int main() { int a[3]; a[0]=2; a[2]=9; return a[a[0]]; }'
+assert 6 'int main() { int a[2]; a[1]=-4; return -a[1]+2; }'
+assert 8 'int main() { int x; int *a[2]; x=8; a[1]=&x; return *a[1]; }'
+assert 8 'int main() { int x; int *a[2]; x=8; a[1]=&x; return a[1][0]; }'
+assert 45 'int main() { int a[10]; int i; int s; for (i=0; i<10; i=i+1) a[i]=i; s=0; for (i=0; i<10; i=i+1) s=s+a[i]; return s; }'
+assert 15 'int sum(int *a, int n) { int s; int i; s=0; for (i=0; i<n; i=i+1) s=s+a[i]; return s; } int main() { int a[5]; int i; for (i=0; i<5; i=i+1) a[i]=i+1; return sum(a, 5); }'
+assert 123 'int main() { int a[3]; int i; int j; int t; a[0]=3; a[1]=1; a[2]=2; for (i=0; i<3; i=i+1) for (j=0; j<2; j=j+1) if (a[j]>a[j+1]) { t=a[j]; a[j]=a[j+1]; a[j+1]=t; } return a[0]*100+a[1]*10+a[2]; }'
+
 assert_error '宣言されていない変数です' 'int main() { a=3; return a; }'
 assert_error '宣言されていない変数です' 'int main() { a=3; int a; return a; }'
 assert_error '宣言されていない変数です' 'int foo() { return a; } int main() { int a; a=1; return foo(); }'
@@ -242,5 +257,7 @@ assert_error '整数からポインタは引けません' 'int main() { int a; r
 
 assert_error '配列そのものには代入できません' 'int main() { int a[3]; int b[3]; a=b; return 0; }'
 assert_error '配列の要素は1個以上必要です' 'int main() { int a[0]; return 0; }'
+
+assert_error '配列でもポインタでもないものに[ ]は付けられません' 'int main() { int a; a=1; return a[0]; }'
 
 echo OK

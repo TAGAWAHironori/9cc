@@ -315,6 +315,13 @@ Node *new_sub(Node *lhs, Node *rhs, char *loc) {
     return node;
 }
 
+// ポインタの指す先。ptrの型はポインタか配列でなければならない
+Node *new_deref(Node *ptr) {
+    Node *node = new_binary(ND_DEREF, ptr, NULL);
+    node->type = ptr->type->ptr_to; // ポインタを1段はがす
+    return node;
+}
+
 // 変数を名前で検索する。見つからなければNULLを返す
 LVar *find_lvar(Token *tok) {
     for (LVar *var = locals; var; var = var->next)
@@ -361,6 +368,7 @@ Node *relational();
 Node *add();
 Node *mul();
 Node *unary();
+Node *postfix();
 Node *primary();
 
 // program = function*
@@ -621,7 +629,7 @@ Node *size() {
     return new_num(size_of(unary()->type));
 }
 
-// unary = ("+" | "-" | "*" | "&") unary | size | primary
+// unary = ("+" | "-" | "*" | "&") unary | size | postfix
 Node *unary() {
     if (consume_kind(TK_SIZEOF))
         return size();
@@ -632,18 +640,33 @@ Node *unary() {
         return new_sub(new_num(0), unary(), loc);
     if (consume("*")) {
         loc = token->str;
-        Node *node = new_binary(ND_DEREF, unary(), NULL);
-        if (!is_pointer(node->lhs->type))
+        Node *ptr = unary();
+        if (!is_pointer(ptr->type))
             error_at(loc, "ポインタではないものに*は付けられません");
-        node->type = node->lhs->type->ptr_to; // ポインタを1段はがす
-        return node;
+        return new_deref(ptr);
     }
     if (consume("&")) {
         Node *node = new_binary(ND_ADDR, unary(), NULL);
         node->type = new_type_ptr(node->lhs->type); // ポインタで1段包む
         return node;
     }
-    return primary();
+    return postfix();
+}
+
+// a[i]は*(a+i)の別の書き方なので、その形の木に置き換える
+// postfix = primary ("[" expr "]")*
+Node *postfix() {
+    Node *node = primary();
+    for (;;) {
+        char *loc = token->str;
+        if (!consume("["))
+            return node;
+        node = new_add(node, expr(), loc);
+        if (!is_pointer(node->type))
+            error_at(loc, "配列でもポインタでもないものに[ ]は付けられません");
+        node = new_deref(node);
+        expect("]");
+    }
 }
 
 // 関数名と"("を読んだ後の、残りの部分を読む
