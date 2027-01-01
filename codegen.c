@@ -17,6 +17,12 @@ void gen_lval(Node *node) {
         return;
     }
 
+    if (node->kind == ND_STR) {
+        printf("    lea rax, .Lstr%d[rip]\n", node->str_id);
+        printf("    push rax\n");
+        return;
+    }
+
     if (node->kind != ND_LVAR)
         error("代入の左辺や&の対象は、変数か*pの形でなければなりません");
 
@@ -27,8 +33,11 @@ void gen_lval(Node *node) {
 
 // RAXが指すアドレスから、型の大きさの分だけ読んでRAXに入れる
 void gen_load(Type *type) {
-    if (size_of(type) == 4)
-        printf("    movsxd rax, dword ptr [rax]\n"); // 符号を保って8バイトに広げる
+    // 8バイトより小さい値は、符号を保って8バイトに広げる
+    if (size_of(type) == 1)
+        printf("    movsx rax, byte ptr [rax]\n");
+    else if (size_of(type) == 4)
+        printf("    movsxd rax, dword ptr [rax]\n");
     else
         printf("    mov rax, [rax]\n");
 }
@@ -43,6 +52,19 @@ void gen_epilogue() {
 // 引数を渡すレジスタ。x86-64のLinuxの呼び出し規約で決まっている
 static char *arg_regs[] = {"rdi", "rsi", "rdx", "rcx", "r8", "r9"};
 static char *arg_regs4[] = {"edi", "esi", "edx", "ecx", "r8d", "r9d"}; // 下位4バイトの名前
+static char *arg_regs1[] = {"dil", "sil", "dl", "cl", "r8b", "r9b"}; // 下位1バイトの名前
+
+// i番目の引数のレジスタの、型の大きさに合った名前を返す
+char *arg_reg(int i, Type *type) {
+    switch (size_of(type)) {
+    case 1:
+        return arg_regs1[i];
+    case 4:
+        return arg_regs4[i];
+    default:
+        return arg_regs[i];
+    }
+}
 
 // 関数呼び出しのコードを生成する。返り値がスタックに積まれる
 void gen_call(Node *node) {
@@ -92,6 +114,7 @@ void gen(Node *node) {
         return;
     case ND_LVAR:
     case ND_GVAR:
+    case ND_STR:
     case ND_DEREF:
         // アドレスを求め、そこに入っている値に置き換える
         gen_lval(node);
@@ -110,8 +133,10 @@ void gen(Node *node) {
         printf("    pop rdi\n"); // 右辺の値
         printf("    pop rax\n"); // 左辺の変数のアドレス
         // 型の大きさの分だけ書く。多く書くと隣の変数を壊してしまう
-        printf("    mov [rax], %s\n", size_of(node->type) == 4 ? "edi" : "rdi");
-        printf("    push rdi\n"); // 代入式の値は右辺の値
+        printf("    mov [rax], %s\n", arg_reg(0, node->type));
+        // 代入式の値は、書き込んだ後の変数の値（入りきらない桁は切り捨てられている）
+        gen_load(node->type);
+        printf("    push rax\n");
         return;
     default:
         break;
@@ -244,10 +269,8 @@ void gen_function(Function *fn) {
 
     // レジスタで渡された引数を、変数の場所に書き込む
     int i = 0;
-    for (Node *param = fn->params; param; param = param->next) {
-        char **regs = size_of(param->type) == 4 ? arg_regs4 : arg_regs;
-        printf("    mov [rbp-%d], %s\n", param->offset, regs[i++]);
-    }
+    for (Node *param = fn->params; param; param = param->next)
+        printf("    mov [rbp-%d], %s\n", param->offset, arg_reg(i++, param->type));
 
     gen_stmt(fn->body);
 
@@ -267,10 +290,23 @@ void gen_globals() {
     }
 }
 
+// 文字列の中身を、1バイトずつ数値で出力する
+// .rodataは読み取り専用の領域。最後に、終わりの印として0を置く
+void gen_strings() {
+    printf(".section .rodata\n");
+    for (Str *str = strings; str; str = str->next) {
+        printf(".Lstr%d:\n", str->id);
+        for (int i = 0; i < str->len; i++)
+            printf("    .byte %d\n", (unsigned char)str->contents[i]);
+        printf("    .byte 0\n");
+    }
+}
+
 // プログラム全体のアセンブリを出力する
 void codegen(Function *prog) {
     printf(".intel_syntax noprefix\n");
     gen_globals();
+    gen_strings();
     printf(".text\n"); // ここから先は機械語の命令
     for (Function *fn = prog; fn; fn = fn->next)
         gen_function(fn);

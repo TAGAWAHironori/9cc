@@ -16,6 +16,23 @@ assert() {
     fi 
 }
 
+# 画面に出力される内容を確かめる
+assert_output() {
+    expected="$1"
+    input="$2"
+
+    ./9cc "$input" > tmp.s
+    cc -o tmp tmp.s tmp_helper.o
+    actual="$(./tmp)"
+
+    if [ "$actual" = "$expected" ]; then
+        echo "$input => output OK"
+    else
+        echo "$input => \"$expected\" expected, but got \"$actual\""
+        exit 1
+    fi
+}
+
 # コンパイルエラーになり、メッセージに指定した文が含まれることを確かめる
 assert_error() {
     expected="$1"
@@ -257,14 +274,54 @@ assert 5 'int main() { return foo(); } int x; int foo() { x=5; return x; }'
 assert 57 'int a[2]; int main() { a[0]=5; a[1]=7; return read2(a); }'
 assert 1 'int x; int y; int main() { x=1; y=-1; return x; }'
 
+assert 1 'int main() { char c; c=1; return c; }'
+assert 1 'int main() { char c; return sizeof(c); }'
+assert 1 'int main() { return sizeof(char); }'
+assert 8 'int main() { char *p; return sizeof(p); }'
+assert 10 'int main() { char a[10]; return sizeof(a); }'
+assert 4 'int main() { char c; return sizeof(c+1); }'
+assert 3 'int main() { char x[3]; x[0]=-1; x[1]=2; int y; y=4; return x[0]+y; }'
+assert 6 'int main() { char a[3]; a[0]=1; a[1]=2; a[2]=3; return a[0]+a[1]+a[2]; }'
+assert 1 'int main() { char a; char b; a=1; b=-1; return a; }'
+assert 2 'int main() { char c; c=-3; return c+5; }'
+assert 1 'int main() { char a[3]; return &a[2]-&a[1]; }'
+assert 5 'int main() { char c; char *p; p=&c; *p=5; return c; }'
+assert 44 'int main() { char c; c=300; return c; }'
+assert 44 'int main() { char c; int x; x=c=300; return x; }'
+assert 9 'int main() { char c; int x; char d; int *p; c=2; x=4; d=3; p=&x; return c+*p+d; }'
+assert 91 'int w(char a, char b, char c, char d, char e, char f) { return a+b*2+c*3+d*4+e*5+f*6; } int main() { return w(1,2,3,4,5,6); }'
+assert 7 'char c; char a[3]; int main() { c=3; a[2]=4; return c+a[2]; }'
+assert 57 'int main() { char a[2]; a[0]=5; a[1]=7; return read2c(a); }'
+assert 7 'int main() { int char1; char1=7; return char1; }'
+
+assert 97 'int main() { return "abc"[0]; }'
+assert 99 'int main() { return "abc"[2]; }'
+assert 0 'int main() { return "abc"[3]; }'
+assert 4 'int main() { return sizeof("abc"); }'
+assert 1 'int main() { return sizeof(""); }'
+assert 66 'int main() { char *s; s="ABC"; return *(s+1); }'
+assert 131 'int main() { char *s; char *t; s="A"; t="B"; return s[0]+t[0]; }'
+assert 10 'int main() { return "\n"[0]; }'
+assert 3 'int main() { return sizeof("\\\""); }'
+assert 5 'int len(char *s) { int i; for (i=0; s[i]; i=i+1) {} return i; } int main() { return len("Hello"); }'
+assert 3 'char *s; int main() { s="abc"; return sizeof("abc")-1; }'
+
+assert_output 'Hello' 'int main() { printf("Hello"); return 0; }'
+assert_output '3 + 4 = 7' 'int main() { int a; a=3; printf("%d + %d = %d", a, 4, a+4); return 0; }'
+assert_output $'a\nb\tc' 'int main() { printf("a\nb\tc\n"); return 0; }'
+assert_output 'say "hi" \' 'int main() { printf("say \"hi\" \\"); return 0; }'
+assert_output 'こんにちは' 'int main() { printf("こんにちは"); return 0; }'
+assert_output 'CAB' 'int main() { char s[4]; s[0]=67; s[1]=65; s[2]=66; s[3]=0; printf("%s", s); return 0; }'
+assert_output '0 1 1 2 3 5 8 ' 'int fib(int n) { if (n<2) return n; return fib(n-1)+fib(n-2); } int main() { int i; for (i=0; i<7; i=i+1) printf("%d ", fib(i)); return 0; }'
+
 assert_error '宣言されていない変数です' 'int main() { a=3; return a; }'
 assert_error '宣言されていない変数です' 'int main() { a=3; int a; return a; }'
 assert_error '宣言されていない変数です' 'int foo() { return a; } int main() { int a; a=1; return foo(); }'
 assert_error '変数はすでに宣言されています' 'int main() { int a; int a; return 0; }'
 assert_error '変数はすでに宣言されています' 'int foo(int a) { int a; return a; } int main() { return foo(1); }'
 assert_error '変数名ではありません' 'int main() { int 3; }'
-assert_error 'intがありません' 'main() { return 0; }'
-assert_error 'intがありません' 'int foo(a) { return a; } int main() { return foo(1); }'
+assert_error '型がありません' 'main() { return 0; }'
+assert_error '型がありません' 'int foo(a) { return a; } int main() { return foo(1); }'
 
 assert_error 'ポインタではないものに*は付けられません' 'int main() { int a; a=3; return *a; }'
 assert_error 'ポインタではないものに*は付けられません' 'int main() { int a; int *p; p=&a; return **p; }'
@@ -280,6 +337,12 @@ assert_error '配列でもポインタでもないものに[ ]は付けられま
 
 assert_error '宣言されていない変数です' 'int main() { return x; } int x;'
 assert_error '変数はすでに宣言されています' 'int x; int x; int main() { return 0; }'
-assert_error 'ポインタを返す関数はまだ使えません' 'int *foo() { return 0; } int main() { return 0; }'
+assert_error 'int以外を返す関数はまだ使えません' 'int *foo() { return 0; } int main() { return 0; }'
+
+assert_error 'int以外を返す関数はまだ使えません' 'char foo() { return 0; } int main() { return 0; }'
+
+assert_error '文字列が閉じられていません' 'int main() { return "abc; }'
+assert_error '文字列が閉じられていません' 'int main() { return "abc\"; }'
+assert_error '対応していないエスケープ文字です' 'int main() { return "\q"; }'
 
 echo OK

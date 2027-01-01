@@ -19,6 +19,9 @@ int is_aligned() {
 // gccのintの配列と同じ並び（4バイトずつ）になっていることを確かめる
 int read2(int *p) { return p[0] * 10 + p[1]; }
 
+// charの配列も、gccと同じ並び（1バイトずつ）になっていることを確かめる
+int read2c(char *p) { return p[0] * 10 + p[1]; }
+
 int write2(int *p) {
     p[0] = 1;
     p[1] = 2;
