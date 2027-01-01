@@ -166,7 +166,7 @@ Token *tokenize() {
         }
         
         // 一文字の演算子
-        if (strchr("+-*/()<>=;{},&", *p)) {
+        if (strchr("+-*/()<>=;{},&[]", *p)) {
             cur = new_token(TK_RESERVED, cur, p, 1);
             p++;
             continue;
@@ -222,6 +222,20 @@ Type *new_type_ptr(Type *ptr_to) {
     return type;
 }
 
+// 要素がelemの、個数sizeの配列の型
+Type *new_type_array(Type *elem, int size) {
+    Type *type = calloc(1, sizeof(Type));
+    type->kind = TY_ARRAY;
+    type->ptr_to = elem;
+    type->array_size = size;
+    return type;
+}
+
+// ポインタとして計算できる型か。配列は、先頭の要素へのポインタとして扱う
+bool is_pointer(Type *type) {
+    return type->ptr_to != NULL;
+}
+
 // 左辺と右辺を受け取る2項演算子。値の型はintとする
 Node *new_binary(NodeKind kind, Node *lhs, Node *rhs) {
     Node *node = new_node(kind);
@@ -241,7 +255,14 @@ Node *new_num(int val) {
 
 // 型の大きさ（バイト数）
 int size_of(Type *type) {
+    if (type->kind == TY_ARRAY)
+        return type->array_size * size_of(type->ptr_to);
     return type->kind == TY_INT ? 4 : 8;
+}
+
+// 変数を置くアドレスは、この値の倍数にする。配列なら要素1つ分に合わせる
+int align_of(Type *type) {
+    return type->kind == TY_ARRAY ? align_of(type->ptr_to) : size_of(type);
 }
 
 // nを、align以上の最も近いalignの倍数に切り上げる
@@ -256,8 +277,8 @@ Node *scale(Node *num, Type *ptr) {
 
 // 足し算。ポインタ + n は、n個先の要素のアドレスになる
 Node *new_add(Node *lhs, Node *rhs, char *loc) {
-    bool lptr = lhs->type->kind == TY_PTR;
-    bool rptr = rhs->type->kind == TY_PTR;
+    bool lptr = is_pointer(lhs->type);
+    bool rptr = is_pointer(rhs->type);
     if (lptr && rptr)
         error_at(loc, "ポインタどうしは足せません");
 
@@ -267,15 +288,16 @@ Node *new_add(Node *lhs, Node *rhs, char *loc) {
     if (rptr)
         lhs = scale(lhs, ty);
     Node *node = new_binary(ND_ADD, lhs, rhs);
-    node->type = ty;
+    if (lptr || rptr)
+        node->type = new_type_ptr(ty->ptr_to); // 配列 + n も、値はポインタになる
     return node;
 }
 
 // 引き算。ポインタ - n は、n個前の要素のアドレスになる。
 // ポインタ - ポインタ は、間にある要素の個数になる
 Node *new_sub(Node *lhs, Node *rhs, char *loc) {
-    bool lptr = lhs->type->kind == TY_PTR;
-    bool rptr = rhs->type->kind == TY_PTR;
+    bool lptr = is_pointer(lhs->type);
+    bool rptr = is_pointer(rhs->type);
     if (!lptr && rptr)
         error_at(loc, "整数からポインタは引けません");
 
@@ -288,7 +310,8 @@ Node *new_sub(Node *lhs, Node *rhs, char *loc) {
     if (lptr)
         rhs = scale(rhs, ty);
     Node *node = new_binary(ND_SUB, lhs, rhs);
-    node->type = ty;
+    if (lptr)
+        node->type = new_type_ptr(ty->ptr_to);
     return node;
 }
 
@@ -308,8 +331,8 @@ LVar *new_lvar(Token *tok, Type *type) {
     var->len = tok->len;
     var->type = type;
     // 4バイトの変数は4の倍数、8バイトの変数は8の倍数のアドレスに置く
-    int size = size_of(type);
-    var->offset = align_to((locals ? locals->offset : 0) + size, size);
+    int end = (locals ? locals->offset : 0) + size_of(type);
+    var->offset = align_to(end, align_of(type));
     locals = var;
     return var;
 }
@@ -421,7 +444,7 @@ Node *block() {
     return node;
 }
 
-// declaration = type ident ";"
+// declaration = type ident ("[" num "]")? ";"
 Node *declaration() {
     Type *ty = type();
     Token *tok = consume_ident();
@@ -429,6 +452,14 @@ Node *declaration() {
         error_at(token->str, "変数名ではありません");
     if (find_lvar(tok))
         error_at(tok->str, "変数はすでに宣言されています");
+    if (consume("[")) {
+        char *loc = token->str;
+        int size = expect_number();
+        if (size < 1)
+            error_at(loc, "配列の要素は1個以上必要です");
+        ty = new_type_array(ty, size);
+        expect("]");
+    }
     new_lvar(tok, ty);
     expect(";");
 
@@ -503,8 +534,11 @@ Node *expr() {
 
 // assign = equality ("=" assign)?
 Node *assign() {
+    char *loc = token->str;
     Node *node = equality();
     if (consume("=")) {
+        if (node->type->kind == TY_ARRAY)
+            error_at(loc, "配列そのものには代入できません");
         Type *ty = node->type; // 代入式の値の型は、左辺の型と同じ
         node = new_binary(ND_ASSIGN, node, assign());
         node->type = ty;
@@ -599,7 +633,7 @@ Node *unary() {
     if (consume("*")) {
         loc = token->str;
         Node *node = new_binary(ND_DEREF, unary(), NULL);
-        if (node->lhs->type->kind != TY_PTR)
+        if (!is_pointer(node->lhs->type))
             error_at(loc, "ポインタではないものに*は付けられません");
         node->type = node->lhs->type->ptr_to; // ポインタを1段はがす
         return node;

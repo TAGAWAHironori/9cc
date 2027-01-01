@@ -210,6 +210,20 @@ assert 1 'int main() { return minus(3, 5)<0; }'
 assert 57 'int main() { int x; int y; x=7; y=5; return read2(&y); }'
 assert 12 'int main() { int x; int y; write2(&y); return y*10+x; }'
 
+assert 3 'int main() { int a[2]; *a=1; *(a+1)=2; int *p; p=a; return *p+*(p+1); }'
+assert 12 'int main() { int a[3]; return sizeof(a); }'
+assert 80 'int main() { int *a[10]; return sizeof(a); }'
+assert 8 'int main() { int a[3]; return sizeof(a+1); }'
+assert 8 'int main() { int a[3]; return sizeof(&a); }'
+assert 4 'int main() { int a[3]; return sizeof(*a); }'
+assert 3 'int main() { int a[3]; return (&a+1)-&a+2; }'
+assert 1 'int main() { int a[3]; int *p; p=a; return p+3==&a+1; }'
+assert 5 'int main() { int a[3]; *(a+2)=5; return *(2+a); }'
+assert 9 'int main() { int x; int a[3]; int y; x=4; y=5; *a=1; *(a+1)=1; *(a+2)=1; return x+y; }'
+assert 7 'int main() { int x; int *a[2]; x=7; *(a+1)=&x; return **(a+1); }'
+assert 12 'int main() { int a[2]; write2(a); return *a*10+*(a+1); }'
+assert 57 'int main() { int a[2]; *a=5; *(a+1)=7; return read2(a); }'
+
 assert_error '宣言されていない変数です' 'int main() { a=3; return a; }'
 assert_error '宣言されていない変数です' 'int main() { a=3; int a; return a; }'
 assert_error '宣言されていない変数です' 'int foo() { return a; } int main() { int a; a=1; return foo(); }'
@@ -225,5 +239,8 @@ assert_error 'ポインタではないものに*は付けられません' 'int m
 assert_error 'ポインタどうしは足せません' 'int main() { int a; int b; return &a+&b; }'
 assert_error '整数からポインタは引けません' 'int main() { int a; return 1-&a; }'
 assert_error '整数からポインタは引けません' 'int main() { int a; return -&a; }'
+
+assert_error '配列そのものには代入できません' 'int main() { int a[3]; int b[3]; a=b; return 0; }'
+assert_error '配列の要素は1個以上必要です' 'int main() { int a[0]; return 0; }'
 
 echo OK

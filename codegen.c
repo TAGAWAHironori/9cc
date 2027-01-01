@@ -87,6 +87,8 @@ void gen(Node *node) {
     case ND_DEREF:
         // アドレスを求め、そこに入っている値に置き換える
         gen_lval(node);
+        if (node->type->kind == TY_ARRAY)
+            return; // 配列は、先頭の要素のアドレスをそのまま値として使う
         printf("    pop rax\n");
         gen_load(node->type);
         printf("    push rax\n");

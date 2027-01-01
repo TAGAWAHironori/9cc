@@ -61,8 +61,9 @@ typedef enum {
 // 型。「intへのポインタへのポインタ」なら PTR -> PTR -> INT とつながる
 typedef struct Type Type;
 struct Type {
-    enum { TY_INT, TY_PTR } kind;
-    Type *ptr_to; // kindがTY_PTRの場合のみ使う。指している先の型
+    enum { TY_INT, TY_PTR, TY_ARRAY } kind;
+    Type *ptr_to; // TY_PTRなら指している先の型、TY_ARRAYなら要素の型。TY_INTならNULL
+    int array_size; // kindがTY_ARRAYの場合のみ使う。要素の個数
 };
 
 // AST node type
