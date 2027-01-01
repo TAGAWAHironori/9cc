@@ -1,5 +1,8 @@
 #include "9cc.h"
 
+// 入力ファイル名
+char *filename;
+
 // 入力プログラム
 char *user_input;
 
@@ -29,14 +32,45 @@ void error(char *fmt, ...) {
     exit(1);
 }
 
-// エラー箇所を報告する
+// エラー箇所を、ファイル名と行番号、その行の内容と一緒に報告する
+//
+// hello.c:2:     x = 3;
+//                ^ 宣言されていない変数です
 void error_at(char *loc, char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
 
-    int pos = loc - user_input;
-    fprintf(stderr, "%s\n", user_input);
-    fprintf(stderr, "%*s", pos, " "); // pos個の空白を出力
+    // 入力の終わりなら、最後の行の行末を指す
+    if (*loc == '\0' && loc > user_input)
+        loc--;
+
+    // locを含む行の、始まりと終わりを探す
+    char *line = loc;
+    while (line > user_input && line[-1] != '\n')
+        line--;
+    char *end = loc;
+    while (*end && *end != '\n')
+        end++;
+
+    int line_num = 1;
+    for (char *p = user_input; p < line; p++)
+        if (*p == '\n')
+            line_num++;
+
+    int indent = fprintf(stderr, "%s:%d: ", filename, line_num);
+    fprintf(stderr, "%.*s\n", (int)(end - line), line);
+
+    // locの真下まで空白を出力する
+    fprintf(stderr, "%*s", indent, "");
+    for (char *p = line; p < loc; p++) {
+        unsigned char c = *p;
+        if (c == '\t')
+            fprintf(stderr, "\t");
+        else if (c >= 0xe0) // 日本語などの文字の1バイト目。画面では2文字分の幅になる
+            fprintf(stderr, "  ");
+        else if (c < 0x80 || c >= 0xc0) // 2バイト目以降は数えない
+            fprintf(stderr, " ");
+    }
     fprintf(stderr, "^ ");
     vfprintf(stderr, fmt, ap);
     fprintf(stderr, "\n");
@@ -171,7 +205,7 @@ Token *read_string(Token *cur, char *p) {
     char *buf = calloc(1, strlen(p) + 1); // 中身が残りの入力より長くなることはない
     int len = 0;
     while (*p != '"') {
-        if (*p == '\0')
+        if (*p == '\0' || *p == '\n')
             error_at(start, "文字列が閉じられていません");
         if (*p == '\\') {
             buf[len++] = escape_char(p[1], p);
@@ -197,7 +231,7 @@ Token *tokenize() {
 
     while(*p) {
         // 空白文字をスキップ
-        if(isspace(*p)) {
+        if (isspace((unsigned char)*p)) {
             p++;
             continue;
         }
