@@ -239,6 +239,24 @@ assert 45 'int main() { int a[10]; int i; int s; for (i=0; i<10; i=i+1) a[i]=i; 
 assert 15 'int sum(int *a, int n) { int s; int i; s=0; for (i=0; i<n; i=i+1) s=s+a[i]; return s; } int main() { int a[5]; int i; for (i=0; i<5; i=i+1) a[i]=i+1; return sum(a, 5); }'
 assert 123 'int main() { int a[3]; int i; int j; int t; a[0]=3; a[1]=1; a[2]=2; for (i=0; i<3; i=i+1) for (j=0; j<2; j=j+1) if (a[j]>a[j+1]) { t=a[j]; a[j]=a[j+1]; a[j+1]=t; } return a[0]*100+a[1]*10+a[2]; }'
 
+assert 0 'int x; int main() { return x; }'
+assert 3 'int x; int main() { x=3; return x; }'
+assert 7 'int x; int y; int main() { x=3; y=4; return x+y; }'
+assert 5 'int x; int set() { x=5; return 0; } int main() { set(); return x; }'
+assert 3 'int count; int inc() { count=count+1; return 0; } int main() { inc(); inc(); inc(); return count; }'
+assert 6 'int a[3]; int main() { a[0]=1; a[1]=2; a[2]=3; return a[0]+a[1]+a[2]; }'
+assert 0 'int a[10]; int main() { int i; int s; s=0; for (i=0; i<10; i=i+1) s=s+a[i]; return s; }'
+assert 40 'int a[10]; int main() { return sizeof(a); }'
+assert 8 'int *p; int main() { return sizeof(p); }'
+assert 9 'int *p; int main() { int x; x=1; p=&x; *p=9; return x; }'
+assert 4 'int x; int main() { int *p; p=&x; *p=4; return x; }'
+assert 2 'int x; int main() { int x; x=2; return x; }'
+assert 1 'int x; int get() { return x; } int main() { int x; x=2; return get()+1; }'
+assert 8 'int x; int foo(int x) { x=x+1; return x; } int main() { x=3; return foo(4)+x; }'
+assert 5 'int main() { return foo(); } int x; int foo() { x=5; return x; }'
+assert 57 'int a[2]; int main() { a[0]=5; a[1]=7; return read2(a); }'
+assert 1 'int x; int y; int main() { x=1; y=-1; return x; }'
+
 assert_error '宣言されていない変数です' 'int main() { a=3; return a; }'
 assert_error '宣言されていない変数です' 'int main() { a=3; int a; return a; }'
 assert_error '宣言されていない変数です' 'int foo() { return a; } int main() { int a; a=1; return foo(); }'
@@ -259,5 +277,9 @@ assert_error '配列そのものには代入できません' 'int main() { int a
 assert_error '配列の要素は1個以上必要です' 'int main() { int a[0]; return 0; }'
 
 assert_error '配列でもポインタでもないものに[ ]は付けられません' 'int main() { int a; a=1; return a[0]; }'
+
+assert_error '宣言されていない変数です' 'int main() { return x; } int x;'
+assert_error '変数はすでに宣言されています' 'int x; int x; int main() { return 0; }'
+assert_error 'ポインタを返す関数はまだ使えません' 'int *foo() { return 0; } int main() { return 0; }'
 
 echo OK

@@ -47,6 +47,7 @@ typedef enum {
     ND_LE,  // <=
     ND_ASSIGN, // = （代入）
     ND_LVAR, // ローカル変数
+    ND_GVAR, // グローバル変数
     ND_ADDR, // &a（アドレスを取る）。lhsが対象
     ND_DEREF, // *p（アドレスの中身）。lhsがアドレスの式
     ND_CALL, // 関数呼び出し
@@ -94,6 +95,10 @@ struct Node {
 
     int val; // kindがND_NUMの場合のみ使う
     int offset; // kindがND_LVARの場合のみ使う。RBPからの距離
+
+    // kindがND_GVARの場合のみ使う
+    char *name; // 変数名の先頭（入力文字列の中を指す）
+    int name_len;
 };
 
 // ローカル変数。名前とスタック上の場所の対応を連結リストで覚えておく
@@ -104,6 +109,15 @@ struct LVar {
     int len;    // 変数名の長さ
     Type *type; // 変数の型
     int offset; // RBPからの距離
+};
+
+// グローバル変数。スタックではなく、名前（ラベル）で場所を表す
+typedef struct GVar GVar;
+struct GVar {
+    GVar *next; // 次の変数。なければNULL
+    char *name; // 変数名の先頭（入力文字列の中を指す）
+    int len;    // 変数名の長さ
+    Type *type; // 変数の型
 };
 
 // 関数
@@ -119,12 +133,14 @@ struct Function {
 
 extern char *user_input; // 入力プログラム
 extern Token *token;     // 現在着目しているトークン
+extern GVar *globals;    // グローバル変数のリスト
 
 void error(char *fmt, ...);
 void error_at(char *loc, char *fmt, ...);
 Token *tokenize();
 Function *program();
 int size_of(Type *type);
+int align_of(Type *type);
 
 //
 // codegen.c
