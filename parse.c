@@ -207,9 +207,24 @@ Node *new_node(NodeKind kind) {
     return node;
 }
 
-// 左辺と右辺を受け取る2項演算子
+Type *new_type_int() {
+    Type *type = calloc(1, sizeof(Type));
+    type->kind = TY_INT;
+    return type;
+}
+
+// ptr_toを指すポインタの型
+Type *new_type_ptr(Type *ptr_to) {
+    Type *type = calloc(1, sizeof(Type));
+    type->kind = TY_PTR;
+    type->ptr_to = ptr_to;
+    return type;
+}
+
+// 左辺と右辺を受け取る2項演算子。値の型はintとする
 Node *new_binary(NodeKind kind, Node *lhs, Node *rhs) {
     Node *node = new_node(kind);
+    node->type = new_type_int();
     node->lhs = lhs;
     node->rhs = rhs;
     return node;
@@ -218,6 +233,7 @@ Node *new_binary(NodeKind kind, Node *lhs, Node *rhs) {
 // 数値を受け取る
 Node *new_num(int val) {
     Node *node = new_node(ND_NUM);
+    node->type = new_type_int();
     node->val = val;
     return node;
 }
@@ -231,11 +247,12 @@ LVar *find_lvar(Token *tok) {
 }
 
 // 新しい変数をリストの先頭に追加し、直前の変数の次の8バイトを割り当てる
-LVar *new_lvar(Token *tok) {
+LVar *new_lvar(Token *tok, Type *type) {
     LVar *var = calloc(1, sizeof(LVar));
     var->next = locals;
     var->name = tok->str;
     var->len = tok->len;
+    var->type = type;
     var->offset = (locals ? locals->offset : 0) + 8;
     locals = var;
     return var;
@@ -244,6 +261,7 @@ LVar *new_lvar(Token *tok) {
 // 変数を表すノード
 Node *new_lvar_node(LVar *var) {
     Node *node = new_node(ND_LVAR);
+    node->type = var->type;
     node->offset = var->offset;
     return node;
 }
@@ -253,6 +271,7 @@ Node *new_lvar_node(LVar *var) {
 
 Function *function();
 Node *params();
+Type *type();
 Node *block();
 Node *declaration();
 Node *stmt();
@@ -302,13 +321,13 @@ Function *function() {
 }
 
 // 仮引数。最初から値が入っているローカル変数として扱う
-// params = "int" ident ("," "int" ident)*
+// params = type ident ("," type ident)*
 Node *params() {
     Node *head = NULL;
     Node **tail = &head; // 次に読んだ仮引数をつなぐ場所
     int nparams = 0;
     do {
-        expect_int();
+        Type *ty = type();
         Token *tok = consume_ident();
         if (!tok)
             error_at(token->str, "引数名ではありません");
@@ -316,10 +335,20 @@ Node *params() {
             error_at(tok->str, "引数は%d個までです", MAX_ARGS);
         if (find_lvar(tok))
             error_at(tok->str, "引数名が重複しています");
-        *tail = new_lvar_node(new_lvar(tok));
+        *tail = new_lvar_node(new_lvar(tok, ty));
         tail = &(*tail)->next;
     } while (consume(","));
     return head;
+}
+
+// "*"が1つ付くたびに、ポインタの型で1段包む
+// type = "int" "*"*
+Type *type() {
+    expect_int();
+    Type *ty = new_type_int();
+    while (consume("*"))
+        ty = new_type_ptr(ty);
+    return ty;
 }
 
 // "{"を読んだ後の、残りの部分を読む
@@ -330,21 +359,21 @@ Node *block() {
     while (!consume("}")) {
         if (at_eof())
             error_at(token->str, "\"}\"がありません");
-        *tail = consume_kind(TK_INT) ? declaration() : stmt();
+        *tail = token->kind == TK_INT ? declaration() : stmt();
         tail = &(*tail)->next;
     }
     return node;
 }
 
-// "int"を読んだ後の、残りの部分を読む
-// declaration = "int" ident ";"
+// declaration = type ident ";"
 Node *declaration() {
+    Type *ty = type();
     Token *tok = consume_ident();
     if (!tok)
         error_at(token->str, "変数名ではありません");
     if (find_lvar(tok))
         error_at(tok->str, "変数はすでに宣言されています");
-    new_lvar(tok);
+    new_lvar(tok, ty);
     expect(";");
 
     // 場所を割り当てるだけで、実行時にすることはない。空のブロックで表す
@@ -419,8 +448,11 @@ Node *expr() {
 // assign = equality ("=" assign)?
 Node *assign() {
     Node *node = equality();
-    if (consume("="))
+    if (consume("=")) {
+        Type *ty = node->type; // 代入式の値の型は、左辺の型と同じ
         node = new_binary(ND_ASSIGN, node, assign());
+        node->type = ty;
+    }
     return node;
 }
 
@@ -492,10 +524,19 @@ Node *unary() {
         return unary();
     if (consume("-"))
         return new_binary(ND_SUB, new_num(0), unary());
-    if (consume("*"))
-        return new_binary(ND_DEREF, unary(), NULL);
-    if (consume("&"))
-        return new_binary(ND_ADDR, unary(), NULL);
+    if (consume("*")) {
+        char *loc = token->str;
+        Node *node = new_binary(ND_DEREF, unary(), NULL);
+        if (node->lhs->type->kind != TY_PTR)
+            error_at(loc, "ポインタではないものに*は付けられません");
+        node->type = node->lhs->type->ptr_to; // ポインタを1段はがす
+        return node;
+    }
+    if (consume("&")) {
+        Node *node = new_binary(ND_ADDR, unary(), NULL);
+        node->type = new_type_ptr(node->lhs->type); // ポインタで1段包む
+        return node;
+    }
     return primary();
 }
 
@@ -503,6 +544,7 @@ Node *unary() {
 // call = ident "(" (expr ("," expr)*)? ")"
 Node *call(Token *name) {
     Node *node = new_node(ND_CALL);
+    node->type = new_type_int(); // 関数が返す値は、今はintだけ
     node->funcname = name->str;
     node->funcname_len = name->len;
 

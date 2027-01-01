@@ -154,21 +154,26 @@ assert 55 'int fib(int n) { if (n<2) return n; return fib(n-1)+fib(n-2); } int m
 assert 1 'int even(int n) { if (n==0) return 1; return odd(n-1); } int odd(int n) { if (n==0) return 0; return even(n-1); } int main() { return even(10); }'
 assert 2 'int foo(int a) { return 1+is_aligned(); } int main() { return foo(1); }'
 
-assert 3 'int main() { int a; int p; a=3; p=&a; return *p; }'
+assert 3 'int main() { int a; int *p; a=3; p=&a; return *p; }'
 assert 3 'int main() { int a; a=3; return *&a; }'
-assert 7 'int main() { int a; int p; a=3; p=&a; *p=7; return a; }'
-assert 8 'int main() { int a; int p; a=3; p=&a; *p=*p+5; return a; }'
-assert 9 'int main() { int a; int p; int q; a=3; p=&a; q=&p; **q=9; return a; }'
-assert 1 'int main() { int a; int p; a=3; p=&a; return &*p==&a; }'
-assert 3 'int main() { int x; int y; int z; x=3; y=5; z=&y+8; return *z; }'
-assert 6 'int main() { int a; int p; a=2; p=&a; return 3**p; }'
-assert 5 'int set(int p) { *p=5; return 0; } int main() { int a; a=1; set(&a); return a; }'
-assert 12 'int swap(int p, int q) { int t; t=*p; *p=*q; *q=t; return 0; } int main() { int a; int b; a=2; b=1; swap(&a, &b); return a*10+b; }'
+assert 7 'int main() { int a; int *p; a=3; p=&a; *p=7; return a; }'
+assert 8 'int main() { int a; int *p; a=3; p=&a; *p=*p+5; return a; }'
+assert 9 'int main() { int a; int *p; int **q; a=3; p=&a; q=&p; **q=9; return a; }'
+assert 1 'int main() { int a; int *p; a=3; p=&a; return &*p==&a; }'
+assert 3 'int main() { int x; int y; int *z; x=3; y=5; z=&y+8; return *z; }'
+assert 6 'int main() { int a; int *p; a=2; p=&a; return 3**p; }'
+assert 5 'int set(int *p) { *p=5; return 0; } int main() { int a; a=1; set(&a); return a; }'
+assert 12 'int swap(int *p, int *q) { int t; t=*p; *p=*q; *q=t; return 0; } int main() { int a; int b; a=2; b=1; swap(&a, &b); return a*10+b; }'
 
 assert 3 'int main() { int a; a=1; int b; b=2; return a+b; }'
 assert 4 'int main() { int a; a=0; while (a<4) { int b; b=1; a=a+b; } return a; }'
 assert 7 'int main() { int int1; int1=7; return int1; }'
 assert 6 'int foo(int a) { int b; b=a*2; return b; } int main() { int a; a=3; return foo(a); }'
+
+assert 4 'int main() { int a; int *p; int **q; int ***r; a=1; p=&a; q=&p; r=&q; ***r=4; return a; }'
+assert 3 'int main() { int a; int *p; int *q; a=3; q=p=&a; return *q; }'
+assert 6 'int main() { int a; int *p; a=3; return *(p=&a)*2; }'
+assert 5 'int get(int **q) { return **q; } int main() { int a; int *p; a=5; p=&a; return get(&p); }'
 
 assert_error '宣言されていない変数です' 'int main() { a=3; return a; }'
 assert_error '宣言されていない変数です' 'int main() { a=3; int a; return a; }'
@@ -178,5 +183,8 @@ assert_error '変数はすでに宣言されています' 'int foo(int a) { int 
 assert_error '変数名ではありません' 'int main() { int 3; }'
 assert_error 'intがありません' 'main() { return 0; }'
 assert_error 'intがありません' 'int foo(a) { return a; } int main() { return foo(1); }'
+
+assert_error 'ポインタではないものに*は付けられません' 'int main() { int a; a=3; return *a; }'
+assert_error 'ポインタではないものに*は付けられません' 'int main() { int a; int *p; p=&a; return **p; }'
 
 echo OK
