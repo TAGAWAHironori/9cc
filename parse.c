@@ -238,6 +238,54 @@ Node *new_num(int val) {
     return node;
 }
 
+// 型の大きさ（バイト数）。今はintもポインタと同じ8バイトで扱っている
+int size_of(Type *type) {
+    return 8;
+}
+
+// ポインタに足し引きする整数を、「要素の個数」から「バイト数」に直す
+Node *scale(Node *num, Type *ptr) {
+    return new_binary(ND_MUL, num, new_num(size_of(ptr->ptr_to)));
+}
+
+// 足し算。ポインタ + n は、n個先の要素のアドレスになる
+Node *new_add(Node *lhs, Node *rhs, char *loc) {
+    bool lptr = lhs->type->kind == TY_PTR;
+    bool rptr = rhs->type->kind == TY_PTR;
+    if (lptr && rptr)
+        error_at(loc, "ポインタどうしは足せません");
+
+    Type *ty = rptr ? rhs->type : lhs->type;
+    if (lptr)
+        rhs = scale(rhs, ty);
+    if (rptr)
+        lhs = scale(lhs, ty);
+    Node *node = new_binary(ND_ADD, lhs, rhs);
+    node->type = ty;
+    return node;
+}
+
+// 引き算。ポインタ - n は、n個前の要素のアドレスになる。
+// ポインタ - ポインタ は、間にある要素の個数になる
+Node *new_sub(Node *lhs, Node *rhs, char *loc) {
+    bool lptr = lhs->type->kind == TY_PTR;
+    bool rptr = rhs->type->kind == TY_PTR;
+    if (!lptr && rptr)
+        error_at(loc, "整数からポインタは引けません");
+
+    if (lptr && rptr) {
+        Node *bytes = new_binary(ND_SUB, lhs, rhs);
+        return new_binary(ND_DIV, bytes, new_num(size_of(lhs->type->ptr_to)));
+    }
+
+    Type *ty = lhs->type;
+    if (lptr)
+        rhs = scale(rhs, ty);
+    Node *node = new_binary(ND_SUB, lhs, rhs);
+    node->type = ty;
+    return node;
+}
+
 // 変数を名前で検索する。見つからなければNULLを返す
 LVar *find_lvar(Token *tok) {
     for (LVar *var = locals; var; var = var->next)
@@ -495,10 +543,11 @@ Node *add() {
     Node *node = mul();
 
     for(;;) {
+        char *loc = token->str; // エラーの場所として演算子の位置を覚えておく
         if (consume("+"))
-            node = new_binary(ND_ADD, node, mul());
+            node = new_add(node, mul(), loc);
         else if (consume("-"))
-            node = new_binary(ND_SUB, node, mul());
+            node = new_sub(node, mul(), loc);
         else
             return node;
     }
@@ -522,10 +571,11 @@ Node *mul() {
 Node *unary() {
     if (consume("+"))
         return unary();
+    char *loc = token->str;
     if (consume("-"))
-        return new_binary(ND_SUB, new_num(0), unary());
+        return new_sub(new_num(0), unary(), loc);
     if (consume("*")) {
-        char *loc = token->str;
+        loc = token->str;
         Node *node = new_binary(ND_DEREF, unary(), NULL);
         if (node->lhs->type->kind != TY_PTR)
             error_at(loc, "ポインタではないものに*は付けられません");

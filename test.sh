@@ -160,7 +160,7 @@ assert 7 'int main() { int a; int *p; a=3; p=&a; *p=7; return a; }'
 assert 8 'int main() { int a; int *p; a=3; p=&a; *p=*p+5; return a; }'
 assert 9 'int main() { int a; int *p; int **q; a=3; p=&a; q=&p; **q=9; return a; }'
 assert 1 'int main() { int a; int *p; a=3; p=&a; return &*p==&a; }'
-assert 3 'int main() { int x; int y; int *z; x=3; y=5; z=&y+8; return *z; }'
+assert 3 'int main() { int x; int y; int *z; x=3; y=5; z=&y+1; return *z; }'
 assert 6 'int main() { int a; int *p; a=2; p=&a; return 3**p; }'
 assert 5 'int set(int *p) { *p=5; return 0; } int main() { int a; a=1; set(&a); return a; }'
 assert 12 'int swap(int *p, int *q) { int t; t=*p; *p=*q; *q=t; return 0; } int main() { int a; int b; a=2; b=1; swap(&a, &b); return a*10+b; }'
@@ -175,6 +175,16 @@ assert 3 'int main() { int a; int *p; int *q; a=3; q=p=&a; return *q; }'
 assert 6 'int main() { int a; int *p; a=3; return *(p=&a)*2; }'
 assert 5 'int get(int **q) { return **q; } int main() { int a; int *p; a=5; p=&a; return get(&p); }'
 
+assert 3 'int main() { int x; int y; x=3; y=5; return *(1+&y); }'
+assert 5 'int main() { int x; int y; x=3; y=5; return *(&x-1); }'
+assert 7 'int main() { int x; int y; int z; x=7; y=5; z=3; return *(&z+2); }'
+assert 7 'int main() { int x; int y; int z; x=7; y=5; z=3; return *(&z+1+1); }'
+assert 9 'int main() { int x; int y; x=3; y=5; *(&y+1)=9; return x; }'
+assert 2 'int main() { int x; int y; int z; return &x-&z; }'
+assert 1 'int main() { int x; int y; int z; return &z-&x==-2; }'
+assert 15 'int main() { int x; int y; int z; int *p; int s; x=7; y=5; z=3; s=0; for (p=&z; p<=&x; p=p+1) s=s+*p; return s; }'
+assert 4 'int main() { int a; int *p; int *q; int **r; a=4; p=&a; q=0; r=&q; return **(r+1); }'
+
 assert_error '宣言されていない変数です' 'int main() { a=3; return a; }'
 assert_error '宣言されていない変数です' 'int main() { a=3; int a; return a; }'
 assert_error '宣言されていない変数です' 'int foo() { return a; } int main() { int a; a=1; return foo(); }'
@@ -186,5 +196,9 @@ assert_error 'intがありません' 'int foo(a) { return a; } int main() { retu
 
 assert_error 'ポインタではないものに*は付けられません' 'int main() { int a; a=3; return *a; }'
 assert_error 'ポインタではないものに*は付けられません' 'int main() { int a; int *p; p=&a; return **p; }'
+
+assert_error 'ポインタどうしは足せません' 'int main() { int a; int b; return &a+&b; }'
+assert_error '整数からポインタは引けません' 'int main() { int a; return 1-&a; }'
+assert_error '整数からポインタは引けません' 'int main() { int a; return -&a; }'
 
 echo OK
