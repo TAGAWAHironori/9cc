@@ -77,6 +77,13 @@ Token *consume_ident() {
     return tok;
 }
 
+// 次のトークンがintのときには、トークンを1つ読み進める。
+// それ以外の場合にはエラーを報告する。
+void expect_int() {
+    if (!consume_kind(TK_INT))
+        error_at(token->str, "intがありません");
+}
+
 // 次のトークンが数値の場合、トークンを1つ読み進めてその数値を返す。
 // それ以外の場合にはエラーを報告する。
 int expect_number() {
@@ -126,6 +133,7 @@ TokenKind word_kind(char *p, int len) {
         {"else", TK_ELSE},
         {"while", TK_WHILE},
         {"for", TK_FOR},
+        {"int", TK_INT},
     };
 
     for (int i = 0; i < sizeof(keywords) / sizeof(*keywords); i++)
@@ -246,6 +254,7 @@ Node *new_lvar_node(LVar *var) {
 Function *function();
 Node *params();
 Node *block();
+Node *declaration();
 Node *stmt();
 Node *expr();
 Node *assign();
@@ -267,8 +276,9 @@ Function *program() {
     return head;
 }
 
-// function = ident "(" (ident ("," ident)*)? ")" "{" block
+// function = "int" ident "(" params? ")" "{" block
 Function *function() {
+    expect_int();
     Token *tok = consume_ident();
     if (!tok)
         error_at(token->str, "関数名ではありません");
@@ -292,12 +302,13 @@ Function *function() {
 }
 
 // 仮引数。最初から値が入っているローカル変数として扱う
-// params = ident ("," ident)*
+// params = "int" ident ("," "int" ident)*
 Node *params() {
     Node *head = NULL;
     Node **tail = &head; // 次に読んだ仮引数をつなぐ場所
     int nparams = 0;
     do {
+        expect_int();
         Token *tok = consume_ident();
         if (!tok)
             error_at(token->str, "引数名ではありません");
@@ -312,17 +323,32 @@ Node *params() {
 }
 
 // "{"を読んだ後の、残りの部分を読む
-// block = stmt* "}"
+// block = (declaration | stmt)* "}"
 Node *block() {
     Node *node = new_node(ND_BLOCK);
     Node **tail = &node->body; // 次に読んだ文をつなぐ場所
     while (!consume("}")) {
         if (at_eof())
             error_at(token->str, "\"}\"がありません");
-        *tail = stmt();
+        *tail = consume_kind(TK_INT) ? declaration() : stmt();
         tail = &(*tail)->next;
     }
     return node;
+}
+
+// "int"を読んだ後の、残りの部分を読む
+// declaration = "int" ident ";"
+Node *declaration() {
+    Token *tok = consume_ident();
+    if (!tok)
+        error_at(token->str, "変数名ではありません");
+    if (find_lvar(tok))
+        error_at(tok->str, "変数はすでに宣言されています");
+    new_lvar(tok);
+    expect(";");
+
+    // 場所を割り当てるだけで、実行時にすることはない。空のブロックで表す
+    return new_node(ND_BLOCK);
 }
 
 // stmt = "return" expr ";"
@@ -505,7 +531,7 @@ Node *primary() {
     }
 
     // 識別子。直後に"("があれば関数呼び出し、なければ変数
-    // 変数は、初めて出てきた名前なら場所を割り当て、2回目以降は同じ場所を使う
+    // 変数は、先に宣言されていなければならない
     Token *tok = consume_ident();
     if (tok) {
         if (consume("("))
@@ -513,7 +539,7 @@ Node *primary() {
 
         LVar *var = find_lvar(tok);
         if (!var)
-            var = new_lvar(tok);
+            error_at(tok->str, "宣言されていない変数です");
         return new_lvar_node(var);
     }
 
