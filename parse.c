@@ -437,6 +437,13 @@ Node *new_deref(Node *ptr) {
     return node;
 }
 
+// 代入。式の値の型は、左辺の型と同じ
+Node *new_assign(Node *lhs, Node *rhs) {
+    Node *node = new_binary(ND_ASSIGN, lhs, rhs);
+    node->type = lhs->type;
+    return node;
+}
+
 // 変数を名前で検索する。見つからなければNULLを返す
 LVar *find_lvar(Token *tok) {
     for (LVar *var = locals; var; var = var->next)
@@ -640,7 +647,7 @@ Type *array_suffix(Type *ty) {
     return new_type_array(ty, size);
 }
 
-// declaration = type ident array_suffix ";"
+// declaration = type ident array_suffix ("=" expr)? ";"
 Node *declaration() {
     Type *ty = type();
     Token *tok = consume_ident();
@@ -648,11 +655,16 @@ Node *declaration() {
         error_at(token->str, "変数名ではありません");
     if (find_lvar(tok))
         error_at(tok->str, "変数はすでに宣言されています");
-    new_lvar(tok, array_suffix(ty));
-    expect(";");
+    LVar *var = new_lvar(tok, array_suffix(ty));
 
-    // 場所を割り当てるだけで、実行時にすることはない。空のブロックで表す
-    return new_node(ND_BLOCK);
+    // 場所を割り当てるだけなら、実行時にすることはない。空のブロックで表す
+    Node *node = new_node(ND_BLOCK);
+
+    // 初期化は、宣言の直後に代入を書いたものとして扱う
+    if (consume("="))
+        node->body = new_assign(new_lvar_node(var), expr());
+    expect(";");
+    return node;
 }
 
 // stmt = "return" expr ";"
@@ -727,9 +739,7 @@ Node *assign() {
     if (consume("=")) {
         if (node->type->kind == TY_ARRAY)
             error_at(loc, "配列そのものには代入できません");
-        Type *ty = node->type; // 代入式の値の型は、左辺の型と同じ
-        node = new_binary(ND_ASSIGN, node, assign());
-        node->type = ty;
+        node = new_assign(node, assign());
     }
     return node;
 }
