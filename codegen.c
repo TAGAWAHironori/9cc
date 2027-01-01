@@ -27,8 +27,11 @@ void gen_lval(Node *node) {
 
 // RAXが指すアドレスから、型の大きさの分だけ読んでRAXに入れる
 void gen_load(Type *type) {
-    if (size_of(type) == 4)
-        printf("    movsxd rax, dword ptr [rax]\n"); // 符号を保って8バイトに広げる
+    // 8バイトより小さい値は、符号を保って8バイトに広げる
+    if (size_of(type) == 1)
+        printf("    movsx rax, byte ptr [rax]\n");
+    else if (size_of(type) == 4)
+        printf("    movsxd rax, dword ptr [rax]\n");
     else
         printf("    mov rax, [rax]\n");
 }
@@ -43,6 +46,19 @@ void gen_epilogue() {
 // 引数を渡すレジスタ。x86-64のLinuxの呼び出し規約で決まっている
 static char *arg_regs[] = {"rdi", "rsi", "rdx", "rcx", "r8", "r9"};
 static char *arg_regs4[] = {"edi", "esi", "edx", "ecx", "r8d", "r9d"}; // 下位4バイトの名前
+static char *arg_regs1[] = {"dil", "sil", "dl", "cl", "r8b", "r9b"}; // 下位1バイトの名前
+
+// i番目の引数のレジスタの、型の大きさに合った名前を返す
+char *arg_reg(int i, Type *type) {
+    switch (size_of(type)) {
+    case 1:
+        return arg_regs1[i];
+    case 4:
+        return arg_regs4[i];
+    default:
+        return arg_regs[i];
+    }
+}
 
 // 関数呼び出しのコードを生成する。返り値がスタックに積まれる
 void gen_call(Node *node) {
@@ -110,8 +126,10 @@ void gen(Node *node) {
         printf("    pop rdi\n"); // 右辺の値
         printf("    pop rax\n"); // 左辺の変数のアドレス
         // 型の大きさの分だけ書く。多く書くと隣の変数を壊してしまう
-        printf("    mov [rax], %s\n", size_of(node->type) == 4 ? "edi" : "rdi");
-        printf("    push rdi\n"); // 代入式の値は右辺の値
+        printf("    mov [rax], %s\n", arg_reg(0, node->type));
+        // 代入式の値は、書き込んだ後の変数の値（入りきらない桁は切り捨てられている）
+        gen_load(node->type);
+        printf("    push rax\n");
         return;
     default:
         break;
@@ -244,10 +262,8 @@ void gen_function(Function *fn) {
 
     // レジスタで渡された引数を、変数の場所に書き込む
     int i = 0;
-    for (Node *param = fn->params; param; param = param->next) {
-        char **regs = size_of(param->type) == 4 ? arg_regs4 : arg_regs;
-        printf("    mov [rbp-%d], %s\n", param->offset, regs[i++]);
-    }
+    for (Node *param = fn->params; param; param = param->next)
+        printf("    mov [rbp-%d], %s\n", param->offset, arg_reg(i++, param->type));
 
     gen_stmt(fn->body);
 

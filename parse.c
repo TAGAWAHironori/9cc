@@ -80,13 +80,6 @@ Token *consume_ident() {
     return tok;
 }
 
-// 次のトークンがintのときには、トークンを1つ読み進める。
-// それ以外の場合にはエラーを報告する。
-void expect_int() {
-    if (!consume_kind(TK_INT))
-        error_at(token->str, "intがありません");
-}
-
 // 次のトークンが数値の場合、トークンを1つ読み進めてその数値を返す。
 // それ以外の場合にはエラーを報告する。
 int expect_number() {
@@ -99,6 +92,11 @@ int expect_number() {
 
 bool at_eof() {
     return token->kind == TK_EOF;
+}
+
+// 型の始まりになるトークンか
+bool is_type(Token *tok) {
+    return tok->kind == TK_INT || tok->kind == TK_CHAR;
 }
 
 // 新しいトークンを作成してcurに繋げる
@@ -137,6 +135,7 @@ TokenKind word_kind(char *p, int len) {
         {"while", TK_WHILE},
         {"for", TK_FOR},
         {"int", TK_INT},
+        {"char", TK_CHAR},
         {"sizeof", TK_SIZEOF},
     };
 
@@ -217,6 +216,12 @@ Type *new_type_int() {
     return type;
 }
 
+Type *new_type_char() {
+    Type *type = calloc(1, sizeof(Type));
+    type->kind = TY_CHAR;
+    return type;
+}
+
 // ptr_toを指すポインタの型
 Type *new_type_ptr(Type *ptr_to) {
     Type *type = calloc(1, sizeof(Type));
@@ -258,9 +263,16 @@ Node *new_num(int val) {
 
 // 型の大きさ（バイト数）
 int size_of(Type *type) {
-    if (type->kind == TY_ARRAY)
+    switch (type->kind) {
+    case TY_CHAR:
+        return 1;
+    case TY_INT:
+        return 4;
+    case TY_ARRAY:
         return type->array_size * size_of(type->ptr_to);
-    return type->kind == TY_INT ? 4 : 8;
+    default: // TY_PTR
+        return 8;
+    }
 }
 
 // 変数を置くアドレスは、この値の倍数にする。配列なら要素1つ分に合わせる
@@ -340,7 +352,7 @@ LVar *new_lvar(Token *tok, Type *type) {
     var->name = tok->str;
     var->len = tok->len;
     var->type = type;
-    // 4バイトの変数は4の倍数、8バイトの変数は8の倍数のアドレスに置く
+    // intは4の倍数、ポインタは8の倍数のアドレスに置く。charはどこでもよい
     int end = (locals ? locals->offset : 0) + size_of(type);
     var->offset = align_to(end, align_of(type));
     locals = var;
@@ -409,7 +421,7 @@ Function *program() {
             continue;
         }
         if (ty->kind != TY_INT)
-            error_at(loc, "ポインタを返す関数はまだ使えません");
+            error_at(loc, "int以外を返す関数はまだ使えません");
         *tail = function(tok);
         tail = &(*tail)->next;
     }
@@ -472,10 +484,15 @@ Node *params() {
 }
 
 // "*"が1つ付くたびに、ポインタの型で1段包む
-// type = "int" "*"*
+// type = ("int" | "char") "*"*
 Type *type() {
-    expect_int();
-    Type *ty = new_type_int();
+    Type *ty;
+    if (consume_kind(TK_INT))
+        ty = new_type_int();
+    else if (consume_kind(TK_CHAR))
+        ty = new_type_char();
+    else
+        error_at(token->str, "型がありません");
     while (consume("*"))
         ty = new_type_ptr(ty);
     return ty;
@@ -489,7 +506,7 @@ Node *block() {
     while (!consume("}")) {
         if (at_eof())
             error_at(token->str, "\"}\"がありません");
-        *tail = token->kind == TK_INT ? declaration() : stmt();
+        *tail = is_type(token) ? declaration() : stmt();
         tail = &(*tail)->next;
     }
     return node;
@@ -669,7 +686,7 @@ Node *mul() {
 // 型の大きさはコンパイル時に決まるので、ただの数値になる。式は実行されない
 // size = "sizeof" ("(" type ")" | unary)
 Node *size() {
-    if (token->next && token->next->kind == TK_INT && consume("(")) {
+    if (token->next && is_type(token->next) && consume("(")) {
         Type *ty = type();
         expect(")");
         return new_num(size_of(ty));
