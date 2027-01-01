@@ -17,6 +17,12 @@ void gen_lval(Node *node) {
         return;
     }
 
+    if (node->kind == ND_STR) {
+        printf("    lea rax, .Lstr%d[rip]\n", node->str_id);
+        printf("    push rax\n");
+        return;
+    }
+
     if (node->kind != ND_LVAR)
         error("代入の左辺や&の対象は、変数か*pの形でなければなりません");
 
@@ -108,6 +114,7 @@ void gen(Node *node) {
         return;
     case ND_LVAR:
     case ND_GVAR:
+    case ND_STR:
     case ND_DEREF:
         // アドレスを求め、そこに入っている値に置き換える
         gen_lval(node);
@@ -283,10 +290,23 @@ void gen_globals() {
     }
 }
 
+// 文字列の中身を、1バイトずつ数値で出力する
+// .rodataは読み取り専用の領域。最後に、終わりの印として0を置く
+void gen_strings() {
+    printf(".section .rodata\n");
+    for (Str *str = strings; str; str = str->next) {
+        printf(".Lstr%d:\n", str->id);
+        for (int i = 0; i < str->len; i++)
+            printf("    .byte %d\n", (unsigned char)str->contents[i]);
+        printf("    .byte 0\n");
+    }
+}
+
 // プログラム全体のアセンブリを出力する
 void codegen(Function *prog) {
     printf(".intel_syntax noprefix\n");
     gen_globals();
+    gen_strings();
     printf(".text\n"); // ここから先は機械語の命令
     for (Function *fn = prog; fn; fn = fn->next)
         gen_function(fn);

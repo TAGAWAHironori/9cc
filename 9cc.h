@@ -24,6 +24,7 @@ typedef enum {
     TK_CHAR, // char
     TK_SIZEOF, // sizeof
     TK_NUM, // 整数トークン
+    TK_STR, // 文字列
     TK_EOF, // 入力の終わりを示すトークン
 } TokenKind;
 
@@ -35,6 +36,8 @@ struct Token {
     int val;        // kindがTK_NUMの場合、その数値
     char *str;      // トークン文字列
     int len;        // トークンの長さ
+    char *contents; // kindがTK_STRの場合、文字列の中身（\nなどは変換済み）
+    int contents_len; // 中身のバイト数。最後の0は含まない
 };
 
 typedef enum {
@@ -49,6 +52,7 @@ typedef enum {
     ND_ASSIGN, // = （代入）
     ND_LVAR, // ローカル変数
     ND_GVAR, // グローバル変数
+    ND_STR, // 文字列
     ND_ADDR, // &a（アドレスを取る）。lhsが対象
     ND_DEREF, // *p（アドレスの中身）。lhsがアドレスの式
     ND_CALL, // 関数呼び出し
@@ -100,6 +104,8 @@ struct Node {
     // kindがND_GVARの場合のみ使う
     char *name; // 変数名の先頭（入力文字列の中を指す）
     int name_len;
+
+    int str_id; // kindがND_STRの場合のみ使う。ラベルの番号
 };
 
 // ローカル変数。名前とスタック上の場所の対応を連結リストで覚えておく
@@ -121,6 +127,15 @@ struct GVar {
     Type *type; // 変数の型
 };
 
+// プログラムに出てきた文字列。名前がないので、番号でラベルを付ける
+typedef struct Str Str;
+struct Str {
+    Str *next; // 次の文字列。なければNULL
+    int id;    // ラベルの番号
+    char *contents;
+    int len;   // 中身のバイト数。最後の0は含まない
+};
+
 // 関数
 typedef struct Function Function;
 struct Function {
@@ -135,6 +150,7 @@ struct Function {
 extern char *user_input; // 入力プログラム
 extern Token *token;     // 現在着目しているトークン
 extern GVar *globals;    // グローバル変数のリスト
+extern Str *strings;     // 文字列のリスト
 
 void error(char *fmt, ...);
 void error_at(char *loc, char *fmt, ...);

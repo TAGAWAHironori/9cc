@@ -16,6 +16,23 @@ assert() {
     fi 
 }
 
+# 画面に出力される内容を確かめる
+assert_output() {
+    expected="$1"
+    input="$2"
+
+    ./9cc "$input" > tmp.s
+    cc -o tmp tmp.s tmp_helper.o
+    actual="$(./tmp)"
+
+    if [ "$actual" = "$expected" ]; then
+        echo "$input => output OK"
+    else
+        echo "$input => \"$expected\" expected, but got \"$actual\""
+        exit 1
+    fi
+}
+
 # コンパイルエラーになり、メッセージに指定した文が含まれることを確かめる
 assert_error() {
     expected="$1"
@@ -277,6 +294,26 @@ assert 7 'char c; char a[3]; int main() { c=3; a[2]=4; return c+a[2]; }'
 assert 57 'int main() { char a[2]; a[0]=5; a[1]=7; return read2c(a); }'
 assert 7 'int main() { int char1; char1=7; return char1; }'
 
+assert 97 'int main() { return "abc"[0]; }'
+assert 99 'int main() { return "abc"[2]; }'
+assert 0 'int main() { return "abc"[3]; }'
+assert 4 'int main() { return sizeof("abc"); }'
+assert 1 'int main() { return sizeof(""); }'
+assert 66 'int main() { char *s; s="ABC"; return *(s+1); }'
+assert 131 'int main() { char *s; char *t; s="A"; t="B"; return s[0]+t[0]; }'
+assert 10 'int main() { return "\n"[0]; }'
+assert 3 'int main() { return sizeof("\\\""); }'
+assert 5 'int len(char *s) { int i; for (i=0; s[i]; i=i+1) {} return i; } int main() { return len("Hello"); }'
+assert 3 'char *s; int main() { s="abc"; return sizeof("abc")-1; }'
+
+assert_output 'Hello' 'int main() { printf("Hello"); return 0; }'
+assert_output '3 + 4 = 7' 'int main() { int a; a=3; printf("%d + %d = %d", a, 4, a+4); return 0; }'
+assert_output $'a\nb\tc' 'int main() { printf("a\nb\tc\n"); return 0; }'
+assert_output 'say "hi" \' 'int main() { printf("say \"hi\" \\"); return 0; }'
+assert_output 'こんにちは' 'int main() { printf("こんにちは"); return 0; }'
+assert_output 'CAB' 'int main() { char s[4]; s[0]=67; s[1]=65; s[2]=66; s[3]=0; printf("%s", s); return 0; }'
+assert_output '0 1 1 2 3 5 8 ' 'int fib(int n) { if (n<2) return n; return fib(n-1)+fib(n-2); } int main() { int i; for (i=0; i<7; i=i+1) printf("%d ", fib(i)); return 0; }'
+
 assert_error '宣言されていない変数です' 'int main() { a=3; return a; }'
 assert_error '宣言されていない変数です' 'int main() { a=3; int a; return a; }'
 assert_error '宣言されていない変数です' 'int foo() { return a; } int main() { int a; a=1; return foo(); }'
@@ -303,5 +340,9 @@ assert_error '変数はすでに宣言されています' 'int x; int x; int mai
 assert_error 'int以外を返す関数はまだ使えません' 'int *foo() { return 0; } int main() { return 0; }'
 
 assert_error 'int以外を返す関数はまだ使えません' 'char foo() { return 0; } int main() { return 0; }'
+
+assert_error '文字列が閉じられていません' 'int main() { return "abc; }'
+assert_error '文字列が閉じられていません' 'int main() { return "abc\"; }'
+assert_error '対応していないエスケープ文字です' 'int main() { return "\q"; }'
 
 echo OK

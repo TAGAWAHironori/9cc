@@ -12,6 +12,9 @@ LVar *locals;
 // グローバル変数のリスト。先頭が最後に追加した変数
 GVar *globals;
 
+// 文字列のリスト。先頭が最後に追加した文字列
+Str *strings;
+
 //
 // Tokenizer
 //
@@ -145,6 +148,46 @@ TokenKind word_kind(char *p, int len) {
     return TK_IDENT;
 }
 
+// "\\"の次の文字cが表す文字を返す。locはエラーを報告する場所
+char escape_char(char c, char *loc) {
+    switch (c) {
+    case 'n':
+        return '\n';
+    case 't':
+        return '\t';
+    case '0':
+        return '\0';
+    case '\\':
+    case '"':
+        return c;
+    }
+    error_at(loc, "対応していないエスケープ文字です");
+    return 0;
+}
+
+// 文字列を読んでトークンを作る。pは始まりの"を指している
+Token *read_string(Token *cur, char *p) {
+    char *start = p++;
+    char *buf = calloc(1, strlen(p) + 1); // 中身が残りの入力より長くなることはない
+    int len = 0;
+    while (*p != '"') {
+        if (*p == '\0')
+            error_at(start, "文字列が閉じられていません");
+        if (*p == '\\') {
+            buf[len++] = escape_char(p[1], p);
+            p += 2;
+        } else {
+            buf[len++] = *p++;
+        }
+    }
+    p++; // 終わりの"
+
+    Token *tok = new_token(TK_STR, cur, start, p - start);
+    tok->contents = buf;
+    tok->contents_len = len;
+    return tok;
+}
+
 // 入力文字列pをトークナイズしてそれを返す
 Token *tokenize() {
     char *p = user_input;
@@ -181,6 +224,13 @@ Token *tokenize() {
                 p++;
             int len = p - q;
             cur = new_token(word_kind(q, len), cur, q, len);
+            continue;
+        }
+
+        // 文字列
+        if (*p == '"') {
+            cur = read_string(cur, p);
+            p += cur->len;
             continue;
         }
 
@@ -373,6 +423,21 @@ Node *new_gvar_node(GVar *var) {
     node->type = var->type;
     node->name = var->name;
     node->name_len = var->len;
+    return node;
+}
+
+// 文字列を表すノード。中身をリストに追加し、charの配列として扱う
+Node *new_str_node(Token *tok) {
+    Str *str = calloc(1, sizeof(Str));
+    str->next = strings;
+    str->id = strings ? strings->id + 1 : 0;
+    str->contents = tok->contents;
+    str->len = tok->contents_len;
+    strings = str;
+
+    Node *node = new_node(ND_STR);
+    node->type = new_type_array(new_type_char(), str->len + 1); // 最後の0の分も数える
+    node->str_id = str->id;
     return node;
 }
 
@@ -757,7 +822,7 @@ Node *call(Token *name) {
     return node;
 }
 
-// primary = num | ident | call | "(" expr ")"
+// primary = num | str | ident | call | "(" expr ")"
 Node *primary() {
     // 次のトークンが"("なら、"(" expr ")"のはず
     if (consume("(")) {
@@ -781,6 +846,12 @@ Node *primary() {
         if (gvar)
             return new_gvar_node(gvar);
         error_at(tok->str, "宣言されていない変数です");
+    }
+
+    if (token->kind == TK_STR) {
+        Node *node = new_str_node(token);
+        token = token->next;
+        return node;
     }
 
     // そうでなければ数値のはず
