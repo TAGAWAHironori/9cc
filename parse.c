@@ -239,9 +239,14 @@ Node *new_num(int val) {
     return node;
 }
 
-// 型の大きさ（バイト数）。今はintもポインタと同じ8バイトで扱っている
+// 型の大きさ（バイト数）
 int size_of(Type *type) {
-    return 8;
+    return type->kind == TY_INT ? 4 : 8;
+}
+
+// nを、align以上の最も近いalignの倍数に切り上げる
+int align_to(int n, int align) {
+    return (n + align - 1) / align * align;
 }
 
 // ポインタに足し引きする整数を、「要素の個数」から「バイト数」に直す
@@ -295,14 +300,16 @@ LVar *find_lvar(Token *tok) {
     return NULL;
 }
 
-// 新しい変数をリストの先頭に追加し、直前の変数の次の8バイトを割り当てる
+// 新しい変数をリストの先頭に追加し、直前の変数の次の場所を割り当てる
 LVar *new_lvar(Token *tok, Type *type) {
     LVar *var = calloc(1, sizeof(LVar));
     var->next = locals;
     var->name = tok->str;
     var->len = tok->len;
     var->type = type;
-    var->offset = (locals ? locals->offset : 0) + 8;
+    // 4バイトの変数は4の倍数、8バイトの変数は8の倍数のアドレスに置く
+    int size = size_of(type);
+    var->offset = align_to((locals ? locals->offset : 0) + size, size);
     locals = var;
     return var;
 }
@@ -365,7 +372,7 @@ Function *function() {
     fn->body = block();
 
     // RSPを16の倍数に保つため、サイズを16の倍数に切り上げる
-    fn->stack_size = locals ? (locals->offset + 15) / 16 * 16 : 0;
+    fn->stack_size = locals ? align_to(locals->offset, 16) : 0;
     return fn;
 }
 

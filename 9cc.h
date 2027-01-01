@@ -123,6 +123,7 @@ void error(char *fmt, ...);
 void error_at(char *loc, char *fmt, ...);
 Token *tokenize();
 Function *program();
+int size_of(Type *type);
 
 //
 // codegen.c

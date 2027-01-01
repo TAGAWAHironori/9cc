@@ -18,6 +18,14 @@ void gen_lval(Node *node) {
     printf("    push rax\n");
 }
 
+// RAXが指すアドレスから、型の大きさの分だけ読んでRAXに入れる
+void gen_load(Type *type) {
+    if (size_of(type) == 4)
+        printf("    movsxd rax, dword ptr [rax]\n"); // 符号を保って8バイトに広げる
+    else
+        printf("    mov rax, [rax]\n");
+}
+
 // エピローグ: スタックを関数が呼ばれた時の状態に戻してから、呼び出し元に戻る
 void gen_epilogue() {
     printf("    mov rsp, rbp\n");
@@ -27,6 +35,7 @@ void gen_epilogue() {
 
 // 引数を渡すレジスタ。x86-64のLinuxの呼び出し規約で決まっている
 static char *arg_regs[] = {"rdi", "rsi", "rdx", "rcx", "r8", "r9"};
+static char *arg_regs4[] = {"edi", "esi", "edx", "ecx", "r8d", "r9d"}; // 下位4バイトの名前
 
 // 関数呼び出しのコードを生成する。返り値がスタックに積まれる
 void gen_call(Node *node) {
@@ -60,7 +69,9 @@ void gen_call(Node *node) {
     printf("    call %.*s\n", node->funcname_len, node->funcname);
     printf("    add rsp, 8\n");
     printf(".Lcallend%d:\n", id);
-    printf("    push rax\n"); // 返り値はRAXに入っている
+    // 返り値はRAXに入っているが、intの場合に正しいのは下位4バイト（EAX）だけ
+    printf("    movsxd rax, eax\n");
+    printf("    push rax\n");
 }
 
 // 式のコードを生成する。実行すると、式の値がスタックに1つ積まれる
@@ -77,7 +88,7 @@ void gen(Node *node) {
         // アドレスを求め、そこに入っている値に置き換える
         gen_lval(node);
         printf("    pop rax\n");
-        printf("    mov rax, [rax]\n");
+        gen_load(node->type);
         printf("    push rax\n");
         return;
     case ND_CALL:
@@ -88,7 +99,8 @@ void gen(Node *node) {
         gen(node->rhs);
         printf("    pop rdi\n"); // 右辺の値
         printf("    pop rax\n"); // 左辺の変数のアドレス
-        printf("    mov [rax], rdi\n");
+        // 型の大きさの分だけ書く。多く書くと隣の変数を壊してしまう
+        printf("    mov [rax], %s\n", size_of(node->type) == 4 ? "edi" : "rdi");
         printf("    push rdi\n"); // 代入式の値は右辺の値
         return;
     default:
@@ -222,8 +234,10 @@ void gen_function(Function *fn) {
 
     // レジスタで渡された引数を、変数の場所に書き込む
     int i = 0;
-    for (Node *param = fn->params; param; param = param->next)
-        printf("    mov [rbp-%d], %s\n", param->offset, arg_regs[i++]);
+    for (Node *param = fn->params; param; param = param->next) {
+        char **regs = size_of(param->type) == 4 ? arg_regs4 : arg_regs;
+        printf("    mov [rbp-%d], %s\n", param->offset, regs[i++]);
+    }
 
     gen_stmt(fn->body);
 
