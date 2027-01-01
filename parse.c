@@ -134,6 +134,7 @@ TokenKind word_kind(char *p, int len) {
         {"while", TK_WHILE},
         {"for", TK_FOR},
         {"int", TK_INT},
+        {"sizeof", TK_SIZEOF},
     };
 
     for (int i = 0; i < sizeof(keywords) / sizeof(*keywords); i++)
@@ -567,8 +568,22 @@ Node *mul() {
     }
 }
 
-// unary = ("+" | "-" | "*" | "&") unary | primary
+// "sizeof"を読んだ後の、残りの部分を読む
+// 型の大きさはコンパイル時に決まるので、ただの数値になる。式は実行されない
+// size = "sizeof" ("(" type ")" | unary)
+Node *size() {
+    if (token->next && token->next->kind == TK_INT && consume("(")) {
+        Type *ty = type();
+        expect(")");
+        return new_num(size_of(ty));
+    }
+    return new_num(size_of(unary()->type));
+}
+
+// unary = ("+" | "-" | "*" | "&") unary | size | primary
 Node *unary() {
+    if (consume_kind(TK_SIZEOF))
+        return size();
     if (consume("+"))
         return unary();
     char *loc = token->str;

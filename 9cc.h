@@ -21,6 +21,7 @@ typedef enum {
     TK_WHILE, // while
     TK_FOR, // for
     TK_INT, // int
+    TK_SIZEOF, // sizeof
     TK_NUM, // 整数トークン
     TK_EOF, // 入力の終わりを示すトークン
 } TokenKind;
