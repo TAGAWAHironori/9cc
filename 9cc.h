@@ -147,6 +147,7 @@ struct Function {
     int stack_size; // ローカル変数の領域の大きさ
 };
 
+extern char *filename;   // 入力ファイル名
 extern char *user_input; // 入力プログラム
 extern Token *token;     // 現在着目しているトークン
 extern GVar *globals;    // グローバル変数のリスト

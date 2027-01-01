@@ -3,7 +3,7 @@ assert() {
     expected="$1"
     input="$2"
 
-    ./9cc "$input" > tmp.s
+    ./9cc - <<< "$input" > tmp.s
     cc -o tmp tmp.s tmp_helper.o
     ./tmp
     actual="$?"
@@ -21,7 +21,7 @@ assert_output() {
     expected="$1"
     input="$2"
 
-    ./9cc "$input" > tmp.s
+    ./9cc - <<< "$input" > tmp.s
     cc -o tmp tmp.s tmp_helper.o
     actual="$(./tmp)"
 
@@ -38,7 +38,7 @@ assert_error() {
     expected="$1"
     input="$2"
 
-    if message=$(./9cc "$input" 2>&1 >/dev/null); then
+    if message=$(./9cc - <<< "$input" 2>&1 >/dev/null); then
         echo "$input => error expected, but compiled"
         exit 1
     fi
@@ -314,6 +314,16 @@ assert_output 'こんにちは' 'int main() { printf("こんにちは"); return 
 assert_output 'CAB' 'int main() { char s[4]; s[0]=67; s[1]=65; s[2]=66; s[3]=0; printf("%s", s); return 0; }'
 assert_output '0 1 1 2 3 5 8 ' 'int fib(int n) { if (n<2) return n; return fib(n-1)+fib(n-2); } int main() { int i; for (i=0; i<7; i=i+1) printf("%d ", fib(i)); return 0; }'
 
+assert 7 $'int main() {\n\tint a;\n\ta = 7;\n\treturn a;\n}\n'
+
+assert 3 $'// 最初のコメント\nint main() { return 3; // return 4;\n}'
+assert 5 'int main() { /* return 4; */ return 5; }'
+assert 6 $'int main() {\n/* 複数行の\n   コメント */\n  return 6;\n}'
+assert 2 'int main() { return 6/* 割り算 *// /**/ 3; }'
+assert 7 'int main() { /* // */ return 7; }'
+assert 4 $'int main() { // /*\n return 4; }'
+assert_output '// /* x */' 'int main() { printf("// /* x */"); return 0; }'
+
 assert_error '宣言されていない変数です' 'int main() { a=3; return a; }'
 assert_error '宣言されていない変数です' 'int main() { a=3; int a; return a; }'
 assert_error '宣言されていない変数です' 'int foo() { return a; } int main() { int a; a=1; return foo(); }'
@@ -344,5 +354,26 @@ assert_error 'int以外を返す関数はまだ使えません' 'char foo() { re
 assert_error '文字列が閉じられていません' 'int main() { return "abc; }'
 assert_error '文字列が閉じられていません' 'int main() { return "abc\"; }'
 assert_error '対応していないエスケープ文字です' 'int main() { return "\q"; }'
+
+assert_error '<stdin>:1: ' 'int main() { a=3; }'
+assert_error $'<stdin>:3:   a = 3;\n             ^ 宣言されていない変数です' $'int main() {\n  int b;\n  a = 3;\n}'
+assert_error $'<stdin>:1: int main() { "あ"; x; }\n                              ^ 宣言されていない変数です' 'int main() { "あ"; x; }'
+assert_error '<stdin>:2: ' $'int main() {\n  return 0;'
+assert_error '文字列が閉じられていません' $'int main() { "abc\n"; }'
+
+assert_error 'コメントが閉じられていません' 'int main() { return 0; } /* abc'
+assert_error $'<stdin>:4: ' $'/* 1\n2 */ // 3\nint main() {\n  x; }'
+
+# ファイル名を指定して読み込む
+printf 'int main() {\n  return 42;\n}' > tmp_file.c
+./9cc tmp_file.c > tmp.s && cc -o tmp tmp.s && ./tmp
+if [ "$?" != 42 ]; then
+    echo "tmp_file.c => 42 expected"
+    exit 1
+fi
+if ./9cc tmp_nothing.c > /dev/null 2>&1; then
+    echo "tmp_nothing.c => error expected, but compiled"
+    exit 1
+fi
 
 echo OK
