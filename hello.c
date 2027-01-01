@@ -3,8 +3,8 @@ int sort(int *a, int n) {
     int i;
     int j;
     int t;
-    for (i = 0; i < n; i = i + 1)
-        for (j = 0; j < n - 1; j = j + 1)
+    for (i = 0; i < n; i++)
+        for (j = 0; j < n - 1; j++)
             if (a[j] > a[j + 1]) {
                 t = a[j];
                 a[j] = a[j + 1];
@@ -14,10 +14,7 @@ int sort(int *a, int n) {
 }
 
 int main() {
-    int a[3];
-    a[0] = 30;
-    a[1] = 10;
-    a[2] = 20;
+    int a[] = {30, 10, 20};
     sort(a, 3);
     printf("%d %d %d\n", a[0], a[1], a[2]);
     return 0;

@@ -254,14 +254,18 @@ Token *tokenize() {
 
         // 二文字の演算子
         if (startswith(p, "==") || startswith(p, "!=") ||
-            startswith(p, "<=") || startswith(p, ">=")) {
+            startswith(p, "<=") || startswith(p, ">=") ||
+            startswith(p, "+=") || startswith(p, "-=") ||
+            startswith(p, "*=") || startswith(p, "/=") ||
+            startswith(p, "++") || startswith(p, "--") ||
+            startswith(p, "&&") || startswith(p, "||")) {
                 cur = new_token(TK_RESERVED, cur, p, 2);
                 p += 2;
                 continue;
         }
         
         // 一文字の演算子
-        if (strchr("+-*/()<>=;{},&[]", *p)) {
+        if (strchr("+-*/()<>=;{},&[]!", *p)) {
             cur = new_token(TK_RESERVED, cur, p, 1);
             p++;
             continue;
@@ -437,6 +441,20 @@ Node *new_deref(Node *ptr) {
     return node;
 }
 
+// nodeの置き場所のアドレス
+Node *new_addr(Node *node) {
+    Node *addr = new_binary(ND_ADDR, node, NULL);
+    addr->type = new_type_ptr(node->type); // ポインタで1段包む
+    return addr;
+}
+
+// 代入。式の値の型は、左辺の型と同じ
+Node *new_assign(Node *lhs, Node *rhs) {
+    Node *node = new_binary(ND_ASSIGN, lhs, rhs);
+    node->type = lhs->type;
+    return node;
+}
+
 // 変数を名前で検索する。見つからなければNULLを返す
 LVar *find_lvar(Token *tok) {
     for (LVar *var = locals; var; var = var->next)
@@ -499,6 +517,58 @@ Node *new_lvar_node(LVar *var) {
     return node;
 }
 
+// 計算の途中の値を入れておくための、名前のない変数を作る
+LVar *new_tmp(Type *type) {
+    Token no_name = {0}; // 長さ0の名前なので、プログラムから使われることはない
+    return new_lvar(&no_name, type);
+}
+
+// 2つの式を順に計算する。値は後ろの式の値
+Node *new_comma(Node *first, Node *second) {
+    Node *node = new_binary(ND_COMMA, first, second);
+    node->type = second->type;
+    return node;
+}
+
+// 演算子の記号に合わせて、2項演算のノードを作る
+Node *new_arith(char op, Node *lhs, Node *rhs, char *loc) {
+    switch (op) {
+    case '+':
+        return new_add(lhs, rhs, loc);
+    case '-':
+        return new_sub(lhs, rhs, loc);
+    case '*':
+        return new_binary(ND_MUL, lhs, rhs);
+    default:
+        return new_binary(ND_DIV, lhs, rhs);
+    }
+}
+
+// a op= b を、tmp = &a, *tmp = *tmp op b に置き換える
+// a[i++] += 1 のような式で、左辺を2回計算しないようにするため
+Node *new_op_assign(char op, Node *lhs, Node *rhs, char *loc) {
+    if (lhs->type->kind == TY_ARRAY)
+        error_at(loc, "配列そのものには代入できません");
+    LVar *tmp = new_tmp(new_type_ptr(lhs->type));
+    Node *addr = new_assign(new_lvar_node(tmp), new_addr(lhs));
+    Node *value = new_arith(op, new_deref(new_lvar_node(tmp)), rhs, loc);
+    return new_comma(addr, new_assign(new_deref(new_lvar_node(tmp)), value));
+}
+
+// a++ を、tmp = &a, old = *tmp, *tmp = old + 1, old に置き換える
+// 式の値は、増やす前の値になる。opが'-'ならa--
+Node *new_post_inc(char op, Node *lhs, char *loc) {
+    if (lhs->type->kind == TY_ARRAY)
+        error_at(loc, "配列そのものには代入できません");
+    LVar *tmp = new_tmp(new_type_ptr(lhs->type));
+    LVar *old = new_tmp(lhs->type);
+    Node *addr = new_assign(new_lvar_node(tmp), new_addr(lhs));
+    Node *save = new_assign(new_lvar_node(old), new_deref(new_lvar_node(tmp)));
+    Node *value = new_arith(op, new_lvar_node(old), new_num(1), loc);
+    Node *update = new_assign(new_deref(new_lvar_node(tmp)), value);
+    return new_comma(addr, new_comma(save, new_comma(update, new_lvar_node(old))));
+}
+
 // 引数をレジスタで渡せる個数の上限
 #define MAX_ARGS 6
 
@@ -507,11 +577,14 @@ void global_var(Type *ty, Token *tok);
 Node *params();
 Type *type();
 Type *array_suffix(Type *ty);
+void check_array_size(Type *ty, Token *name);
 Node *block();
 Node *declaration();
 Node *stmt();
 Node *expr();
 Node *assign();
+Node *logor();
+Node *logand();
 Node *equality();
 Node *relational();
 Node *add();
@@ -553,6 +626,7 @@ void global_var(Type *ty, Token *tok) {
     var->name = tok->str;
     var->len = tok->len;
     var->type = array_suffix(ty);
+    check_array_size(var->type, tok);
     globals = var;
     expect(";");
 }
@@ -627,11 +701,13 @@ Node *block() {
     return node;
 }
 
-// 変数名の後ろに"["があれば、配列の型にする
-// array_suffix = ("[" num "]")?
+// 変数名の後ろに"["があれば、配列の型にする。個数が省略されていれば0にしておく
+// array_suffix = ("[" num? "]")?
 Type *array_suffix(Type *ty) {
     if (!consume("["))
         return ty;
+    if (consume("]"))
+        return new_type_array(ty, 0);
     char *loc = token->str;
     int size = expect_number();
     if (size < 1)
@@ -640,7 +716,62 @@ Type *array_suffix(Type *ty) {
     return new_type_array(ty, size);
 }
 
-// declaration = type ident array_suffix ";"
+// 配列の個数が決まっていなければエラーにする
+void check_array_size(Type *ty, Token *name) {
+    if (ty->kind == TY_ARRAY && ty->array_size == 0)
+        error_at(name->str, "配列の個数が分かりません");
+}
+
+// 配列の初期値を読み、nextでつないだリストにして返す
+// array_init = str | "{" (expr ("," expr)* ","?)? "}"
+Node *array_init(Type *ty) {
+    Node *head = NULL;
+    Node **tail = &head; // 次に読んだ値をつなぐ場所
+
+    // charの配列は文字列で初期化できる。1文字ずつの値に分ける
+    if (ty->ptr_to->kind == TY_CHAR && token->kind == TK_STR) {
+        // 文字数と要素の個数が同じときだけは、最後の0を入れない（Cの決まり）
+        int len = token->contents_len;
+        int count = ty->array_size == len && len > 0 ? len : len + 1;
+        for (int i = 0; i < count; i++) {
+            *tail = new_num(token->contents[i]);
+            tail = &(*tail)->next;
+        }
+        token = token->next;
+        return head;
+    }
+
+    expect("{");
+    while (!consume("}")) {
+        *tail = expr();
+        tail = &(*tail)->next;
+        if (!consume(",")) {
+            expect("}");
+            break;
+        }
+    }
+    return head;
+}
+
+// 配列varの各要素に、valuesの値を順に代入する文のリストを作る
+// 値が足りない分の要素には0を入れる
+Node *assign_array(LVar *var, Node *values, char *loc) {
+    Node *head = NULL;
+    Node **tail = &head;
+    for (int i = 0; i < var->type->array_size; i++) {
+        Node *value = values ? values : new_num(0);
+        if (values)
+            values = values->next;
+        value->next = NULL;
+
+        Node *elem = new_deref(new_add(new_lvar_node(var), new_num(i), loc));
+        *tail = new_assign(elem, value);
+        tail = &(*tail)->next;
+    }
+    return head;
+}
+
+// declaration = type ident array_suffix ("=" (array_init | expr))? ";"
 Node *declaration() {
     Type *ty = type();
     Token *tok = consume_ident();
@@ -648,11 +779,35 @@ Node *declaration() {
         error_at(token->str, "変数名ではありません");
     if (find_lvar(tok))
         error_at(tok->str, "変数はすでに宣言されています");
-    new_lvar(tok, array_suffix(ty));
-    expect(";");
+    ty = array_suffix(ty);
 
-    // 場所を割り当てるだけで、実行時にすることはない。空のブロックで表す
-    return new_node(ND_BLOCK);
+    // 場所を割り当てるだけなら、実行時にすることはない。空のブロックで表す
+    Node *node = new_node(ND_BLOCK);
+
+    // 初期化は、宣言の直後に代入を書いたものとして扱う
+    if (consume("=")) {
+        if (ty->kind == TY_ARRAY) {
+            char *loc = token->str;
+            Node *values = array_init(ty);
+            int count = 0;
+            for (Node *v = values; v; v = v->next)
+                count++;
+            if (ty->array_size == 0)
+                ty->array_size = count; // 個数の省略。初期値の個数に合わせる
+            if (count > ty->array_size)
+                error_at(loc, "初期値が配列の要素より多くあります");
+            check_array_size(ty, tok);
+            node->body = assign_array(new_lvar(tok, ty), values, loc);
+        } else {
+            LVar *var = new_lvar(tok, ty);
+            node->body = new_assign(new_lvar_node(var), expr());
+        }
+    } else {
+        check_array_size(ty, tok);
+        new_lvar(tok, ty);
+    }
+    expect(";");
+    return node;
 }
 
 // stmt = "return" expr ";"
@@ -720,17 +875,39 @@ Node *expr() {
     return assign();
 }
 
-// assign = equality ("=" assign)?
+// assign = logor (("=" | "+=" | "-=" | "*=" | "/=") assign)?
 Node *assign() {
     char *loc = token->str;
-    Node *node = equality();
+    Node *node = logor();
     if (consume("=")) {
         if (node->type->kind == TY_ARRAY)
             error_at(loc, "配列そのものには代入できません");
-        Type *ty = node->type; // 代入式の値の型は、左辺の型と同じ
-        node = new_binary(ND_ASSIGN, node, assign());
-        node->type = ty;
+        return new_assign(node, assign());
     }
+    if (consume("+="))
+        return new_op_assign('+', node, assign(), loc);
+    if (consume("-="))
+        return new_op_assign('-', node, assign(), loc);
+    if (consume("*="))
+        return new_op_assign('*', node, assign(), loc);
+    if (consume("/="))
+        return new_op_assign('/', node, assign(), loc);
+    return node;
+}
+
+// logor = logand ("||" logand)*
+Node *logor() {
+    Node *node = logand();
+    while (consume("||"))
+        node = new_binary(ND_OR, node, logand());
+    return node;
+}
+
+// logand = equality ("&&" equality)*
+Node *logand() {
+    Node *node = equality();
+    while (consume("&&"))
+        node = new_binary(ND_AND, node, equality());
     return node;
 }
 
@@ -809,7 +986,7 @@ Node *size() {
     return new_num(size_of(unary()->type));
 }
 
-// unary = ("+" | "-" | "*" | "&") unary | size | postfix
+// unary = ("+" | "-" | "*" | "&" | "!" | "++" | "--") unary | size | postfix
 Node *unary() {
     if (consume_kind(TK_SIZEOF))
         return size();
@@ -825,20 +1002,33 @@ Node *unary() {
             error_at(loc, "ポインタではないものに*は付けられません");
         return new_deref(ptr);
     }
-    if (consume("&")) {
-        Node *node = new_binary(ND_ADDR, unary(), NULL);
-        node->type = new_type_ptr(node->lhs->type); // ポインタで1段包む
-        return node;
-    }
+    if (consume("&"))
+        return new_addr(unary());
+    // !a は a == 0 と同じ
+    if (consume("!"))
+        return new_binary(ND_EQ, unary(), new_num(0));
+    // ++a は a += 1 と同じ
+    if (consume("++"))
+        return new_op_assign('+', unary(), new_num(1), loc);
+    if (consume("--"))
+        return new_op_assign('-', unary(), new_num(1), loc);
     return postfix();
 }
 
 // a[i]は*(a+i)の別の書き方なので、その形の木に置き換える
-// postfix = primary ("[" expr "]")*
+// postfix = primary ("[" expr "]" | "++" | "--")*
 Node *postfix() {
     Node *node = primary();
     for (;;) {
         char *loc = token->str;
+        if (consume("++")) {
+            node = new_post_inc('+', node, loc);
+            continue;
+        }
+        if (consume("--")) {
+            node = new_post_inc('-', node, loc);
+            continue;
+        }
         if (!consume("["))
             return node;
         node = new_add(node, expr(), loc);
