@@ -9,6 +9,9 @@ Token *token;
 // 今読んでいる関数のローカル変数のリスト。先頭が最後に追加した変数
 LVar *locals;
 
+// グローバル変数のリスト。先頭が最後に追加した変数
+GVar *globals;
+
 //
 // Tokenizer
 //
@@ -344,7 +347,24 @@ LVar *new_lvar(Token *tok, Type *type) {
     return var;
 }
 
-// 変数を表すノード
+// グローバル変数を名前で検索する。見つからなければNULLを返す
+GVar *find_gvar(Token *tok) {
+    for (GVar *var = globals; var; var = var->next)
+        if (var->len == tok->len && !memcmp(tok->str, var->name, var->len))
+            return var;
+    return NULL;
+}
+
+// グローバル変数を表すノード
+Node *new_gvar_node(GVar *var) {
+    Node *node = new_node(ND_GVAR);
+    node->type = var->type;
+    node->name = var->name;
+    node->name_len = var->len;
+    return node;
+}
+
+// ローカル変数を表すノード
 Node *new_lvar_node(LVar *var) {
     Node *node = new_node(ND_LVAR);
     node->type = var->type;
@@ -355,9 +375,11 @@ Node *new_lvar_node(LVar *var) {
 // 引数をレジスタで渡せる個数の上限
 #define MAX_ARGS 6
 
-Function *function();
+Function *function(Token *tok);
+void global_var(Type *ty, Token *tok);
 Node *params();
 Type *type();
+Type *array_suffix(Type *ty);
 Node *block();
 Node *declaration();
 Node *stmt();
@@ -371,30 +393,51 @@ Node *unary();
 Node *postfix();
 Node *primary();
 
-// program = function*
+// 関数もグローバル変数も「型 名前」で始まるので、その次が"("かどうかで見分ける
+// program = (type ident (function | global_var))*
 Function *program() {
     Function *head = NULL;
     Function **tail = &head; // 次に読んだ関数をつなぐ場所
     while (!at_eof()) {
-        *tail = function();
+        char *loc = token->str;
+        Type *ty = type();
+        Token *tok = consume_ident();
+        if (!tok)
+            error_at(token->str, "関数名か変数名ではありません");
+        if (!consume("(")) {
+            global_var(ty, tok);
+            continue;
+        }
+        if (ty->kind != TY_INT)
+            error_at(loc, "ポインタを返す関数はまだ使えません");
+        *tail = function(tok);
         tail = &(*tail)->next;
     }
     return head;
 }
 
-// function = "int" ident "(" params? ")" "{" block
-Function *function() {
-    expect_int();
-    Token *tok = consume_ident();
-    if (!tok)
-        error_at(token->str, "関数名ではありません");
+// 型と変数名を読んだ後の、残りの部分を読む
+// global_var = array_suffix ";"
+void global_var(Type *ty, Token *tok) {
+    if (find_gvar(tok))
+        error_at(tok->str, "変数はすでに宣言されています");
+    GVar *var = calloc(1, sizeof(GVar));
+    var->next = globals;
+    var->name = tok->str;
+    var->len = tok->len;
+    var->type = array_suffix(ty);
+    globals = var;
+    expect(";");
+}
 
+// 型と関数名と"("を読んだ後の、残りの部分を読む
+// function = params? ")" "{" block
+Function *function(Token *tok) {
     Function *fn = calloc(1, sizeof(Function));
     fn->name = tok->str;
     fn->name_len = tok->len;
     locals = NULL; // 変数の対応表は関数ごとに作り直す
 
-    expect("(");
     if (!consume(")")) {
         fn->params = params();
         expect(")");
@@ -452,7 +495,20 @@ Node *block() {
     return node;
 }
 
-// declaration = type ident ("[" num "]")? ";"
+// 変数名の後ろに"["があれば、配列の型にする
+// array_suffix = ("[" num "]")?
+Type *array_suffix(Type *ty) {
+    if (!consume("["))
+        return ty;
+    char *loc = token->str;
+    int size = expect_number();
+    if (size < 1)
+        error_at(loc, "配列の要素は1個以上必要です");
+    expect("]");
+    return new_type_array(ty, size);
+}
+
+// declaration = type ident array_suffix ";"
 Node *declaration() {
     Type *ty = type();
     Token *tok = consume_ident();
@@ -460,15 +516,7 @@ Node *declaration() {
         error_at(token->str, "変数名ではありません");
     if (find_lvar(tok))
         error_at(tok->str, "変数はすでに宣言されています");
-    if (consume("[")) {
-        char *loc = token->str;
-        int size = expect_number();
-        if (size < 1)
-            error_at(loc, "配列の要素は1個以上必要です");
-        ty = new_type_array(ty, size);
-        expect("]");
-    }
-    new_lvar(tok, ty);
+    new_lvar(tok, array_suffix(ty));
     expect(";");
 
     // 場所を割り当てるだけで、実行時にすることはない。空のブロックで表す
@@ -708,10 +756,14 @@ Node *primary() {
         if (consume("("))
             return call(tok);
 
-        LVar *var = find_lvar(tok);
-        if (!var)
-            error_at(tok->str, "宣言されていない変数です");
-        return new_lvar_node(var);
+        // 同じ名前があれば、ローカル変数を優先する
+        LVar *lvar = find_lvar(tok);
+        if (lvar)
+            return new_lvar_node(lvar);
+        GVar *gvar = find_gvar(tok);
+        if (gvar)
+            return new_gvar_node(gvar);
+        error_at(tok->str, "宣言されていない変数です");
     }
 
     // そうでなければ数値のはず

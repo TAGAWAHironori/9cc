@@ -10,6 +10,13 @@ void gen_lval(Node *node) {
         return;
     }
 
+    // グローバル変数の置き場所は、変数名のラベルで表す
+    if (node->kind == ND_GVAR) {
+        printf("    lea rax, %.*s[rip]\n", node->name_len, node->name);
+        printf("    push rax\n");
+        return;
+    }
+
     if (node->kind != ND_LVAR)
         error("代入の左辺や&の対象は、変数か*pの形でなければなりません");
 
@@ -84,6 +91,7 @@ void gen(Node *node) {
         gen_lval(node->lhs); // アドレスをそのまま値として使う
         return;
     case ND_LVAR:
+    case ND_GVAR:
     case ND_DEREF:
         // アドレスを求め、そこに入っている値に置き換える
         gen_lval(node);
@@ -247,9 +255,23 @@ void gen_function(Function *fn) {
     gen_epilogue();
 }
 
+// グローバル変数の場所を用意する
+// .bssに置いた変数は、プログラムの開始時に0になっている
+void gen_globals() {
+    printf(".bss\n");
+    for (GVar *var = globals; var; var = var->next) {
+        printf(".globl %.*s\n", var->len, var->name);
+        printf(".balign %d\n", align_of(var->type));
+        printf("%.*s:\n", var->len, var->name);
+        printf("    .zero %d\n", size_of(var->type));
+    }
+}
+
 // プログラム全体のアセンブリを出力する
 void codegen(Function *prog) {
     printf(".intel_syntax noprefix\n");
+    gen_globals();
+    printf(".text\n"); // ここから先は機械語の命令
     for (Function *fn = prog; fn; fn = fn->next)
         gen_function(fn);
 }
