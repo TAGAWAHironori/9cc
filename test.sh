@@ -334,6 +334,20 @@ assert 4 'int main() { int i = 0; int s = 0; while (i < 4) { int t = 0; t = t + 
 assert 120 'int fact(int n) { int r = 1; if (n > 1) r = n * fact(n - 1); return r; } int main() { return fact(5); }'
 assert 2 'int x; int main() { int x = 2; return x; }'
 
+assert 6 'int main() { int a[3] = {1, 2, 3}; return a[0]+a[1]+a[2]; }'
+assert 123 'int main() { int a[3] = {1, 2, 3}; return a[0]*100+a[1]*10+a[2]; }'
+assert 1 'int main() { int a[3] = {1}; return a[0]+a[1]+a[2]; }'
+assert 0 'int dirty() { int a[8] = {9,9,9,9,9,9,9,9}; return 0; } int zero() { int a[8] = {}; int i; int s = 0; for (i=0; i<8; i=i+1) s = s + a[i]; return s; } int main() { dirty(); return zero(); }'
+assert 16 'int main() { int a[] = {1, 2, 3, 4}; return sizeof(a); }'
+assert 12 'int main() { int a[] = {1, 2, 3,}; return sizeof(a); }'
+assert 4 'int main() { char s[] = "abc"; return sizeof(s); }'
+assert 0 'int main() { char s[10] = "abc"; return s[3]+s[9]; }'
+assert 99 'int main() { char s[3] = "abc"; return s[2]; }'
+assert 1 'int main() { char s[] = ""; return sizeof(s); }'
+assert 9 'int main() { int x = 4; int a[2] = {x, x + 1}; return a[0]+a[1]; }'
+assert_output 'Cat' 'int main() { char s[] = "cat"; s[0] = 67; printf("%s", s); return 0; }'
+assert_output 'red blue ' 'int main() { char *c[] = {"red", "blue"}; int i; for (i=0; i<2; i=i+1) printf("%s ", c[i]); return 0; }'
+
 assert_error '宣言されていない変数です' 'int main() { a=3; return a; }'
 assert_error '宣言されていない変数です' 'int main() { a=3; int a; return a; }'
 assert_error '宣言されていない変数です' 'int foo() { return a; } int main() { int a; a=1; return foo(); }'
@@ -373,6 +387,13 @@ assert_error '文字列が閉じられていません' $'int main() { "abc\n"; }
 
 assert_error 'コメントが閉じられていません' 'int main() { return 0; } /* abc'
 assert_error $'<stdin>:4: ' $'/* 1\n2 */ // 3\nint main() {\n  x; }'
+
+assert_error '初期値が配列の要素より多くあります' 'int main() { int a[2] = {1, 2, 3}; }'
+assert_error '初期値が配列の要素より多くあります' 'int main() { char s[2] = "abc"; }'
+assert_error '配列の個数が分かりません' 'int main() { int a[]; }'
+assert_error '配列の個数が分かりません' 'int main() { int a[] = {}; }'
+assert_error '配列の個数が分かりません' 'int a[]; int main() { return 0; }'
+assert_error '"{"ではありません' 'int main() { int a[2] = 5; }'
 
 # ファイル名を指定して読み込む
 printf 'int main() {\n  return 42;\n}' > tmp_file.c

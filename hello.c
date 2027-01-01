@@ -14,10 +14,7 @@ int sort(int *a, int n) {
 }
 
 int main() {
-    int a[3];
-    a[0] = 30;
-    a[1] = 10;
-    a[2] = 20;
+    int a[] = {30, 10, 20};
     sort(a, 3);
     printf("%d %d %d\n", a[0], a[1], a[2]);
     return 0;

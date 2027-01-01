@@ -514,6 +514,7 @@ void global_var(Type *ty, Token *tok);
 Node *params();
 Type *type();
 Type *array_suffix(Type *ty);
+void check_array_size(Type *ty, Token *name);
 Node *block();
 Node *declaration();
 Node *stmt();
@@ -560,6 +561,7 @@ void global_var(Type *ty, Token *tok) {
     var->name = tok->str;
     var->len = tok->len;
     var->type = array_suffix(ty);
+    check_array_size(var->type, tok);
     globals = var;
     expect(";");
 }
@@ -634,11 +636,13 @@ Node *block() {
     return node;
 }
 
-// 変数名の後ろに"["があれば、配列の型にする
-// array_suffix = ("[" num "]")?
+// 変数名の後ろに"["があれば、配列の型にする。個数が省略されていれば0にしておく
+// array_suffix = ("[" num? "]")?
 Type *array_suffix(Type *ty) {
     if (!consume("["))
         return ty;
+    if (consume("]"))
+        return new_type_array(ty, 0);
     char *loc = token->str;
     int size = expect_number();
     if (size < 1)
@@ -647,7 +651,62 @@ Type *array_suffix(Type *ty) {
     return new_type_array(ty, size);
 }
 
-// declaration = type ident array_suffix ("=" expr)? ";"
+// 配列の個数が決まっていなければエラーにする
+void check_array_size(Type *ty, Token *name) {
+    if (ty->kind == TY_ARRAY && ty->array_size == 0)
+        error_at(name->str, "配列の個数が分かりません");
+}
+
+// 配列の初期値を読み、nextでつないだリストにして返す
+// array_init = str | "{" (expr ("," expr)* ","?)? "}"
+Node *array_init(Type *ty) {
+    Node *head = NULL;
+    Node **tail = &head; // 次に読んだ値をつなぐ場所
+
+    // charの配列は文字列で初期化できる。1文字ずつの値に分ける
+    if (ty->ptr_to->kind == TY_CHAR && token->kind == TK_STR) {
+        // 文字数と要素の個数が同じときだけは、最後の0を入れない（Cの決まり）
+        int len = token->contents_len;
+        int count = ty->array_size == len && len > 0 ? len : len + 1;
+        for (int i = 0; i < count; i++) {
+            *tail = new_num(token->contents[i]);
+            tail = &(*tail)->next;
+        }
+        token = token->next;
+        return head;
+    }
+
+    expect("{");
+    while (!consume("}")) {
+        *tail = expr();
+        tail = &(*tail)->next;
+        if (!consume(",")) {
+            expect("}");
+            break;
+        }
+    }
+    return head;
+}
+
+// 配列varの各要素に、valuesの値を順に代入する文のリストを作る
+// 値が足りない分の要素には0を入れる
+Node *assign_array(LVar *var, Node *values, char *loc) {
+    Node *head = NULL;
+    Node **tail = &head;
+    for (int i = 0; i < var->type->array_size; i++) {
+        Node *value = values ? values : new_num(0);
+        if (values)
+            values = values->next;
+        value->next = NULL;
+
+        Node *elem = new_deref(new_add(new_lvar_node(var), new_num(i), loc));
+        *tail = new_assign(elem, value);
+        tail = &(*tail)->next;
+    }
+    return head;
+}
+
+// declaration = type ident array_suffix ("=" (array_init | expr))? ";"
 Node *declaration() {
     Type *ty = type();
     Token *tok = consume_ident();
@@ -655,14 +714,33 @@ Node *declaration() {
         error_at(token->str, "変数名ではありません");
     if (find_lvar(tok))
         error_at(tok->str, "変数はすでに宣言されています");
-    LVar *var = new_lvar(tok, array_suffix(ty));
+    ty = array_suffix(ty);
 
     // 場所を割り当てるだけなら、実行時にすることはない。空のブロックで表す
     Node *node = new_node(ND_BLOCK);
 
     // 初期化は、宣言の直後に代入を書いたものとして扱う
-    if (consume("="))
-        node->body = new_assign(new_lvar_node(var), expr());
+    if (consume("=")) {
+        if (ty->kind == TY_ARRAY) {
+            char *loc = token->str;
+            Node *values = array_init(ty);
+            int count = 0;
+            for (Node *v = values; v; v = v->next)
+                count++;
+            if (ty->array_size == 0)
+                ty->array_size = count; // 個数の省略。初期値の個数に合わせる
+            if (count > ty->array_size)
+                error_at(loc, "初期値が配列の要素より多くあります");
+            check_array_size(ty, tok);
+            node->body = assign_array(new_lvar(tok, ty), values, loc);
+        } else {
+            LVar *var = new_lvar(tok, ty);
+            node->body = new_assign(new_lvar_node(var), expr());
+        }
+    } else {
+        check_array_size(ty, tok);
+        new_lvar(tok, ty);
+    }
     expect(";");
     return node;
 }
