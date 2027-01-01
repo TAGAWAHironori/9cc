@@ -127,6 +127,11 @@ void gen(Node *node) {
     case ND_CALL:
         gen_call(node);
         return;
+    case ND_COMMA:
+        gen(node->lhs);
+        printf("    pop rax\n"); // 値は使わない
+        gen(node->rhs);
+        return;
     case ND_ASSIGN:
         gen_lval(node->lhs);
         gen(node->rhs);

@@ -254,7 +254,10 @@ Token *tokenize() {
 
         // 二文字の演算子
         if (startswith(p, "==") || startswith(p, "!=") ||
-            startswith(p, "<=") || startswith(p, ">=")) {
+            startswith(p, "<=") || startswith(p, ">=") ||
+            startswith(p, "+=") || startswith(p, "-=") ||
+            startswith(p, "*=") || startswith(p, "/=") ||
+            startswith(p, "++") || startswith(p, "--")) {
                 cur = new_token(TK_RESERVED, cur, p, 2);
                 p += 2;
                 continue;
@@ -437,6 +440,13 @@ Node *new_deref(Node *ptr) {
     return node;
 }
 
+// nodeの置き場所のアドレス
+Node *new_addr(Node *node) {
+    Node *addr = new_binary(ND_ADDR, node, NULL);
+    addr->type = new_type_ptr(node->type); // ポインタで1段包む
+    return addr;
+}
+
 // 代入。式の値の型は、左辺の型と同じ
 Node *new_assign(Node *lhs, Node *rhs) {
     Node *node = new_binary(ND_ASSIGN, lhs, rhs);
@@ -504,6 +514,58 @@ Node *new_lvar_node(LVar *var) {
     node->type = var->type;
     node->offset = var->offset;
     return node;
+}
+
+// 計算の途中の値を入れておくための、名前のない変数を作る
+LVar *new_tmp(Type *type) {
+    Token no_name = {0}; // 長さ0の名前なので、プログラムから使われることはない
+    return new_lvar(&no_name, type);
+}
+
+// 2つの式を順に計算する。値は後ろの式の値
+Node *new_comma(Node *first, Node *second) {
+    Node *node = new_binary(ND_COMMA, first, second);
+    node->type = second->type;
+    return node;
+}
+
+// 演算子の記号に合わせて、2項演算のノードを作る
+Node *new_arith(char op, Node *lhs, Node *rhs, char *loc) {
+    switch (op) {
+    case '+':
+        return new_add(lhs, rhs, loc);
+    case '-':
+        return new_sub(lhs, rhs, loc);
+    case '*':
+        return new_binary(ND_MUL, lhs, rhs);
+    default:
+        return new_binary(ND_DIV, lhs, rhs);
+    }
+}
+
+// a op= b を、tmp = &a, *tmp = *tmp op b に置き換える
+// a[i++] += 1 のような式で、左辺を2回計算しないようにするため
+Node *new_op_assign(char op, Node *lhs, Node *rhs, char *loc) {
+    if (lhs->type->kind == TY_ARRAY)
+        error_at(loc, "配列そのものには代入できません");
+    LVar *tmp = new_tmp(new_type_ptr(lhs->type));
+    Node *addr = new_assign(new_lvar_node(tmp), new_addr(lhs));
+    Node *value = new_arith(op, new_deref(new_lvar_node(tmp)), rhs, loc);
+    return new_comma(addr, new_assign(new_deref(new_lvar_node(tmp)), value));
+}
+
+// a++ を、tmp = &a, old = *tmp, *tmp = old + 1, old に置き換える
+// 式の値は、増やす前の値になる。opが'-'ならa--
+Node *new_post_inc(char op, Node *lhs, char *loc) {
+    if (lhs->type->kind == TY_ARRAY)
+        error_at(loc, "配列そのものには代入できません");
+    LVar *tmp = new_tmp(new_type_ptr(lhs->type));
+    LVar *old = new_tmp(lhs->type);
+    Node *addr = new_assign(new_lvar_node(tmp), new_addr(lhs));
+    Node *save = new_assign(new_lvar_node(old), new_deref(new_lvar_node(tmp)));
+    Node *value = new_arith(op, new_lvar_node(old), new_num(1), loc);
+    Node *update = new_assign(new_deref(new_lvar_node(tmp)), value);
+    return new_comma(addr, new_comma(save, new_comma(update, new_lvar_node(old))));
 }
 
 // 引数をレジスタで渡せる個数の上限
@@ -810,15 +872,23 @@ Node *expr() {
     return assign();
 }
 
-// assign = equality ("=" assign)?
+// assign = equality (("=" | "+=" | "-=" | "*=" | "/=") assign)?
 Node *assign() {
     char *loc = token->str;
     Node *node = equality();
     if (consume("=")) {
         if (node->type->kind == TY_ARRAY)
             error_at(loc, "配列そのものには代入できません");
-        node = new_assign(node, assign());
+        return new_assign(node, assign());
     }
+    if (consume("+="))
+        return new_op_assign('+', node, assign(), loc);
+    if (consume("-="))
+        return new_op_assign('-', node, assign(), loc);
+    if (consume("*="))
+        return new_op_assign('*', node, assign(), loc);
+    if (consume("/="))
+        return new_op_assign('/', node, assign(), loc);
     return node;
 }
 
@@ -897,7 +967,7 @@ Node *size() {
     return new_num(size_of(unary()->type));
 }
 
-// unary = ("+" | "-" | "*" | "&") unary | size | postfix
+// unary = ("+" | "-" | "*" | "&" | "++" | "--") unary | size | postfix
 Node *unary() {
     if (consume_kind(TK_SIZEOF))
         return size();
@@ -913,20 +983,30 @@ Node *unary() {
             error_at(loc, "ポインタではないものに*は付けられません");
         return new_deref(ptr);
     }
-    if (consume("&")) {
-        Node *node = new_binary(ND_ADDR, unary(), NULL);
-        node->type = new_type_ptr(node->lhs->type); // ポインタで1段包む
-        return node;
-    }
+    if (consume("&"))
+        return new_addr(unary());
+    // ++a は a += 1 と同じ
+    if (consume("++"))
+        return new_op_assign('+', unary(), new_num(1), loc);
+    if (consume("--"))
+        return new_op_assign('-', unary(), new_num(1), loc);
     return postfix();
 }
 
 // a[i]は*(a+i)の別の書き方なので、その形の木に置き換える
-// postfix = primary ("[" expr "]")*
+// postfix = primary ("[" expr "]" | "++" | "--")*
 Node *postfix() {
     Node *node = primary();
     for (;;) {
         char *loc = token->str;
+        if (consume("++")) {
+            node = new_post_inc('+', node, loc);
+            continue;
+        }
+        if (consume("--")) {
+            node = new_post_inc('-', node, loc);
+            continue;
+        }
         if (!consume("["))
             return node;
         node = new_add(node, expr(), loc);
