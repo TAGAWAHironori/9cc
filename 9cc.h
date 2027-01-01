@@ -20,6 +20,7 @@ typedef enum {
     TK_ELSE, // else
     TK_WHILE, // while
     TK_FOR, // for
+    TK_INT, // int
     TK_NUM, // 整数トークン
     TK_EOF, // 入力の終わりを示すトークン
 } TokenKind;
@@ -56,12 +57,20 @@ typedef enum {
     ND_NUM, // 整数
 } NodeKind;
 
+// 型。「intへのポインタへのポインタ」なら PTR -> PTR -> INT とつながる
+typedef struct Type Type;
+struct Type {
+    enum { TY_INT, TY_PTR } kind;
+    Type *ptr_to; // kindがTY_PTRの場合のみ使う。指している先の型
+};
+
 // AST node type
 typedef struct Node Node;
 struct Node {
     NodeKind kind; // ノードの型
     Node *lhs; // 左辺
     Node *rhs; // 右辺
+    Type *type; // 式の値の型。文ならNULL
 
     // kindがND_IF、ND_WHILE、ND_FORの場合のみ使う（elsはND_IFのみ）
     Node *cond; // 条件式
@@ -91,6 +100,7 @@ struct LVar {
     LVar *next; // 次の変数。なければNULL
     char *name; // 変数名の先頭（入力文字列の中を指す）
     int len;    // 変数名の長さ
+    Type *type; // 変数の型
     int offset; // RBPからの距離
 };
 
