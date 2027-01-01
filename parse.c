@@ -147,7 +147,7 @@ Token *new_token(TokenKind kind, Token *cur, char *str, int len) {
 }
 
 bool startswith(char *p, char *q) {
-    return memcmp(p, q, strlen(q)) == 0;
+    return strncmp(p, q, strlen(q)) == 0;
 }
 
 // 変数名の1文字目に使える文字か
@@ -233,6 +233,22 @@ Token *tokenize() {
         // 空白文字をスキップ
         if (isspace((unsigned char)*p)) {
             p++;
+            continue;
+        }
+
+        // 行コメントをスキップ。行末まで読み飛ばす
+        if (startswith(p, "//")) {
+            while (*p && *p != '\n')
+                p++;
+            continue;
+        }
+
+        // ブロックコメントをスキップ。最初に見つかった"*/"で終わる
+        if (startswith(p, "/*")) {
+            char *end = strstr(p + 2, "*/");
+            if (!end)
+                error_at(p, "コメントが閉じられていません");
+            p = end + 2;
             continue;
         }
 
