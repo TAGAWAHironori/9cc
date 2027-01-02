@@ -389,6 +389,22 @@ assert 1 'int main() { int *p = 0; return !p; }'
 assert 1 'int main() { return 2 != 3 && !(2 == 3); }'
 assert 2 'int main() { return 1 + (1 && is_aligned()); }'
 
+assert 5 'int x; int *addr() { return &x; } int main() { *addr() = 5; return x; }'
+assert 3 'int *next(int *p) { return p + 1; } int main() { int a[] = {1, 2, 3}; return *(next(a) + 1); }'
+assert 2 'int *id(int *p) { return p; } int main() { int a[] = {1, 2}; return id(a)[1]; }'
+assert 8 'int *id(int *p) { return p; } int main() { return sizeof(id(0)); }'
+assert_output 'two' 'char *name(int n) { if (n == 1) return "one"; return "two"; } int main() { printf("%s", name(2)); return 0; }'
+assert 44 'char c() { return 300; } int main() { return c(); }'
+assert 1 'char c() { return -1; } int main() { return c() == -1; }'
+assert 1 'char c() { return 1; } int main() { return sizeof(c()); }'
+assert 44 'int f(char c) { return c; } int main() { return f(300); }'
+assert 7 'int add(int a, int b); int main() { return add(3, 4); } int add(int x, int y) { return x + y; }'
+assert 7 'int add(int, int); int main() { return add(3, 4); } int add(int x, int y) { return x + y; }'
+assert 3 'int *second(int *p); int main() { int a[] = {1, 3}; return *second(a); } int *second(int *p) { return p + 1; }'
+assert 3 'int f(); int f(); int main() { return f(); } int f() { return 3; }'
+assert 8 'int plus(int x, int y); int main() { return plus(3, 5); }'
+assert_output 'bc' 'char *strchr(char *s, int c); int main() { printf("%s", strchr("abc", 98)); return 0; }'
+
 assert_error '宣言されていない変数です' 'int main() { a=3; return a; }'
 assert_error '宣言されていない変数です' 'int main() { a=3; int a; return a; }'
 assert_error '宣言されていない変数です' 'int foo() { return a; } int main() { int a; a=1; return foo(); }'
@@ -412,9 +428,7 @@ assert_error '配列でもポインタでもないものに[ ]は付けられま
 
 assert_error '宣言されていない変数です' 'int main() { return x; } int x;'
 assert_error '変数はすでに宣言されています' 'int x; int x; int main() { return 0; }'
-assert_error 'int以外を返す関数はまだ使えません' 'int *foo() { return 0; } int main() { return 0; }'
 
-assert_error 'int以外を返す関数はまだ使えません' 'char foo() { return 0; } int main() { return 0; }'
 
 assert_error '文字列が閉じられていません' 'int main() { return "abc; }'
 assert_error '文字列が閉じられていません' 'int main() { return "abc\"; }'
@@ -439,6 +453,16 @@ assert_error '"{"ではありません' 'int main() { int a[2] = 5; }'
 assert_error '配列そのものには代入できません' 'int main() { int a[2]; a++; }'
 assert_error '配列そのものには代入できません' 'int main() { int a[2]; a += 1; }'
 assert_error '変数か*pの形' 'int main() { 3++; }'
+
+assert_error '返り値の型が、前の宣言や呼び出しと違います' 'int f(); char *f() { return 0; } int main() { return 0; }'
+assert_error '返り値の型が、前の宣言や呼び出しと違います' 'int main() { f(); } char *f() { return 0; }'
+assert_error '引数の個数が、前の宣言と違います' 'int f(int a); int f(int a, int b) { return a; } int main() { return 0; }'
+assert_error '引数の型が、前の宣言と違います' 'int f(int a); int f(int *a) { return 0; } int main() { return 0; }'
+assert_error '引数は2個必要です' 'int f(int a, int b) { return a; } int main() { return f(1); }'
+assert_error '引数は1個必要です' 'int f(int a) { return a; } int main() { return f(1, 2); }'
+assert_error '関数はすでに定義されています' 'int f() { return 1; } int f() { return 2; } int main() { return 0; }'
+assert_error '引数の名前がありません' 'int f(int) { return 1; } int main() { return 0; }'
+assert_error '引数名が重複しています' 'int f(int a, int a) { return 1; } int main() { return 0; }'
 
 # ファイル名を指定して読み込む
 printf 'int main() {\n  return 42;\n}' > tmp_file.c

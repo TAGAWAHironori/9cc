@@ -42,6 +42,14 @@ void gen_load(Type *type) {
         printf("    mov rax, [rax]\n");
 }
 
+// RAXの下位にある値を、型の大きさに合わせて8バイトに広げる
+void gen_extend(Type *type) {
+    if (size_of(type) == 1)
+        printf("    movsx rax, al\n");
+    else if (size_of(type) == 4)
+        printf("    movsxd rax, eax\n");
+}
+
 // エピローグ: スタックを関数が呼ばれた時の状態に戻してから、呼び出し元に戻る
 void gen_epilogue() {
     printf("    mov rsp, rbp\n");
@@ -98,8 +106,8 @@ void gen_call(Node *node) {
     printf("    call %.*s\n", node->funcname_len, node->funcname);
     printf("    add rsp, 8\n");
     printf(".Lcallend%d:\n", id);
-    // 返り値はRAXに入っているが、intの場合に正しいのは下位4バイト（EAX）だけ
-    printf("    movsxd rax, eax\n");
+    // 返り値はRAXに入っているが、正しいのは返り値の型の大きさの分だけ
+    gen_extend(node->type);
     printf("    push rax\n");
 }
 
@@ -154,6 +162,12 @@ void gen(Node *node) {
     case ND_AND:
     case ND_OR:
         gen_logical(node);
+        return;
+    case ND_CAST:
+        gen(node->lhs);
+        printf("    pop rax\n");
+        gen_extend(node->type); // 型に入りきらない桁は、ここで捨てられる
+        printf("    push rax\n");
         return;
     case ND_COMMA:
         gen(node->lhs);

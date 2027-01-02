@@ -52,6 +52,7 @@ typedef enum {
     ND_AND, // &&
     ND_OR,  // ||
     ND_ASSIGN, // = （代入）
+    ND_CAST, // lhsの値を、typeの型に変換する
     ND_COMMA, // lhsを計算して捨て、rhsを計算する。値はrhsの値
     ND_LVAR, // ローカル変数
     ND_GVAR, // グローバル変数

@@ -463,6 +463,22 @@ LVar *find_lvar(Token *tok) {
     return NULL;
 }
 
+// 2つの型が同じか
+bool same_type(Type *a, Type *b) {
+    if (a->kind != b->kind || a->array_size != b->array_size)
+        return false;
+    return a->ptr_to ? same_type(a->ptr_to, b->ptr_to) : true;
+}
+
+// 値を型に合わせて変換する。アドレスは8バイトのまま使うので、変換はいらない
+Node *new_cast(Node *value, Type *type) {
+    if (is_pointer(type))
+        return value;
+    Node *node = new_binary(ND_CAST, value, NULL);
+    node->type = type;
+    return node;
+}
+
 // 新しい変数をリストの先頭に追加し、直前の変数の次の場所を割り当てる
 LVar *new_lvar(Token *tok, Type *type) {
     LVar *var = calloc(1, sizeof(LVar));
@@ -572,9 +588,47 @@ Node *new_post_inc(char op, Node *lhs, char *loc) {
 // 引数をレジスタで渡せる個数の上限
 #define MAX_ARGS 6
 
-Function *function(Token *tok);
+// 関数の呼び方。宣言か定義を読んだとき、または初めて呼び出したときに覚える
+typedef struct Signature Signature;
+struct Signature {
+    Signature *next; // 次の関数。なければNULL
+    char *name;
+    int len;
+    Type *ret;       // 返り値の型
+    bool has_params; // 引数の個数と型が分かっているか
+    int nparams;
+    Type *params[MAX_ARGS]; // 引数の型
+    bool defined;    // 本体があるか
+};
+
+// これまでに出てきた関数のリスト
+Signature *signatures;
+
+// 今読んでいる関数の返り値の型
+Type *ret_type;
+
+// 関数を名前で検索する。見つからなければNULLを返す
+Signature *find_signature(Token *tok) {
+    for (Signature *sig = signatures; sig; sig = sig->next)
+        if (sig->len == tok->len && !memcmp(tok->str, sig->name, sig->len))
+            return sig;
+    return NULL;
+}
+
+// 引数については何も分かっていない関数を、リストに追加する
+Signature *new_signature(Token *tok, Type *ret) {
+    Signature *sig = calloc(1, sizeof(Signature));
+    sig->next = signatures;
+    sig->name = tok->str;
+    sig->len = tok->len;
+    sig->ret = ret;
+    signatures = sig;
+    return sig;
+}
+
+Function *function(Type *ret, Token *tok);
 void global_var(Type *ty, Token *tok);
-Node *params();
+void params(Signature *sig, Token **names);
 Type *type();
 Type *array_suffix(Type *ty);
 void check_array_size(Type *ty, Token *name);
@@ -599,7 +653,6 @@ Function *program() {
     Function *head = NULL;
     Function **tail = &head; // 次に読んだ関数をつなぐ場所
     while (!at_eof()) {
-        char *loc = token->str;
         Type *ty = type();
         Token *tok = consume_ident();
         if (!tok)
@@ -608,10 +661,11 @@ Function *program() {
             global_var(ty, tok);
             continue;
         }
-        if (ty->kind != TY_INT)
-            error_at(loc, "int以外を返す関数はまだ使えません");
-        *tail = function(tok);
-        tail = &(*tail)->next;
+        Function *fn = function(ty, tok);
+        if (fn) { // 宣言だけなら、コードは生成しない
+            *tail = fn;
+            tail = &fn->next;
+        }
     }
     return head;
 }
@@ -631,18 +685,67 @@ void global_var(Type *ty, Token *tok) {
     expect(";");
 }
 
-// 型と関数名と"("を読んだ後の、残りの部分を読む
-// function = params? ")" "{" block
-Function *function(Token *tok) {
+// 前に出てきた宣言や定義、呼び出しと食い違っていないかを調べ、
+// 新しく分かったことを書き加える
+void merge_signature(Signature *old, Signature *new, Token *tok) {
+    if (!same_type(old->ret, new->ret))
+        error_at(tok->str, "返り値の型が、前の宣言や呼び出しと違います");
+    if (!new->has_params)
+        return;
+    if (old->has_params) {
+        if (old->nparams != new->nparams)
+            error_at(tok->str, "引数の個数が、前の宣言と違います");
+        for (int i = 0; i < new->nparams; i++)
+            if (!same_type(old->params[i], new->params[i]))
+                error_at(tok->str, "引数の型が、前の宣言と違います");
+    }
+    old->has_params = true;
+    old->nparams = new->nparams;
+    for (int i = 0; i < new->nparams; i++)
+        old->params[i] = new->params[i];
+}
+
+// 型と関数名と"("を読んだ後の、残りの部分を読む。宣言だけならNULLを返す
+// function = params? ")" (";" | "{" block)
+Function *function(Type *ret, Token *tok) {
+    Signature new = {0};
+    new.ret = ret;
+    Token *names[MAX_ARGS];
+    if (!consume(")")) {
+        params(&new, names);
+        expect(")");
+    }
+
+    // 本体の中で自分自身を呼び出せるように、本体を読む前に覚えておく
+    Signature *sig = find_signature(tok);
+    if (!sig)
+        sig = new_signature(tok, ret);
+    merge_signature(sig, &new, tok);
+
+    if (consume(";"))
+        return NULL;
+
+    if (sig->defined)
+        error_at(tok->str, "関数はすでに定義されています");
+    sig->defined = true;
+    ret_type = ret;
+
     Function *fn = calloc(1, sizeof(Function));
     fn->name = tok->str;
     fn->name_len = tok->len;
-    locals = NULL; // 変数の対応表は関数ごとに作り直す
 
-    if (!consume(")")) {
-        fn->params = params();
-        expect(")");
+    // 仮引数は、最初から値が入っているローカル変数として扱う
+    locals = NULL; // 変数の対応表は関数ごとに作り直す
+    Node **tail = &fn->params;
+    for (int i = 0; i < new.nparams; i++) {
+        if (!names[i])
+            error_at(tok->str, "引数の名前がありません");
+        if (find_lvar(names[i]))
+            error_at(names[i]->str, "引数名が重複しています");
+        *tail = new_lvar_node(new_lvar(names[i], new.params[i]));
+        tail = &(*tail)->next;
     }
+
     expect("{");
     fn->body = block();
 
@@ -651,25 +754,18 @@ Function *function(Token *tok) {
     return fn;
 }
 
-// 仮引数。最初から値が入っているローカル変数として扱う
-// params = type ident ("," type ident)*
-Node *params() {
-    Node *head = NULL;
-    Node **tail = &head; // 次に読んだ仮引数をつなぐ場所
-    int nparams = 0;
+// 引数の型をsigに、名前をnamesに入れる。宣言では名前を省略できる（NULLにする）
+// params = type ident? ("," type ident?)*
+void params(Signature *sig, Token **names) {
+    sig->has_params = true;
     do {
+        char *loc = token->str;
         Type *ty = type();
-        Token *tok = consume_ident();
-        if (!tok)
-            error_at(token->str, "引数名ではありません");
-        if (nparams++ == MAX_ARGS)
-            error_at(tok->str, "引数は%d個までです", MAX_ARGS);
-        if (find_lvar(tok))
-            error_at(tok->str, "引数名が重複しています");
-        *tail = new_lvar_node(new_lvar(tok, ty));
-        tail = &(*tail)->next;
+        if (sig->nparams == MAX_ARGS)
+            error_at(loc, "引数は%d個までです", MAX_ARGS);
+        names[sig->nparams] = consume_ident();
+        sig->params[sig->nparams++] = ty;
     } while (consume(","));
-    return head;
 }
 
 // "*"が1つ付くたびに、ポインタの型で1段包む
@@ -863,7 +959,7 @@ Node *stmt() {
         return block();
 
     if (consume_kind(TK_RETURN))
-        node = new_binary(ND_RETURN, expr(), NULL);
+        node = new_binary(ND_RETURN, new_cast(expr(), ret_type), NULL);
     else
         node = expr();
     expect(";");
@@ -1042,23 +1138,33 @@ Node *postfix() {
 // 関数名と"("を読んだ後の、残りの部分を読む
 // call = ident "(" (expr ("," expr)*)? ")"
 Node *call(Token *name) {
+    // 宣言も定義もまだ読んでいない関数は、intを返すものとみなす
+    Signature *sig = find_signature(name);
+    if (!sig)
+        sig = new_signature(name, new_type_int());
+
     Node *node = new_node(ND_CALL);
-    node->type = new_type_int(); // 関数が返す値は、今はintだけ
+    node->type = sig->ret;
     node->funcname = name->str;
     node->funcname_len = name->len;
 
-    if (consume(")"))
-        return node;
-
     Node **tail = &node->args; // 次に読んだ引数をつなぐ場所
     int nargs = 0;
-    do {
-        if (nargs++ == MAX_ARGS)
-            error_at(token->str, "引数は%d個までです", MAX_ARGS);
-        *tail = expr();
-        tail = &(*tail)->next;
-    } while (consume(","));
-    expect(")");
+    if (!consume(")")) {
+        do {
+            if (nargs == MAX_ARGS)
+                error_at(token->str, "引数は%d個までです", MAX_ARGS);
+            Node *arg = expr();
+            if (sig->has_params && nargs < sig->nparams)
+                arg = new_cast(arg, sig->params[nargs]);
+            *tail = arg;
+            tail = &arg->next;
+            nargs++;
+        } while (consume(","));
+        expect(")");
+    }
+    if (sig->has_params && nargs != sig->nparams)
+        error_at(name->str, "引数は%d個必要です", sig->nparams);
     return node;
 }
 
