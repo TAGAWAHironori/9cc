@@ -34,7 +34,10 @@ void gen_lval(Node *node) {
 // RAXが指すアドレスから、型の大きさの分だけ読んでRAXに入れる
 void gen_load(Type *type) {
     // 8バイトより小さい値は、符号を保って8バイトに広げる
-    if (size_of(type) == 1)
+    // （boolに負の値はないので、0で広げる）
+    if (type->kind == TY_BOOL)
+        printf("    movzx rax, byte ptr [rax]\n");
+    else if (size_of(type) == 1)
         printf("    movsx rax, byte ptr [rax]\n");
     else if (size_of(type) == 4)
         printf("    movsxd rax, dword ptr [rax]\n");
@@ -44,7 +47,9 @@ void gen_load(Type *type) {
 
 // RAXの下位にある値を、型の大きさに合わせて8バイトに広げる
 void gen_extend(Type *type) {
-    if (size_of(type) == 1)
+    if (type->kind == TY_BOOL)
+        printf("    movzx rax, al\n"); // boolに負の値はないので、0で広げる
+    else if (size_of(type) == 1)
         printf("    movsx rax, al\n");
     else if (size_of(type) == 4)
         printf("    movsxd rax, eax\n");
@@ -166,6 +171,10 @@ void gen(Node *node) {
     case ND_CAST:
         gen(node->lhs);
         printf("    pop rax\n");
+        if (node->type->kind == TY_BOOL) {
+            printf("    cmp rax, 0\n"); // 0以外はすべて1にする
+            printf("    setne al\n");
+        }
         gen_extend(node->type); // 型に入りきらない桁は、ここで捨てられる
         printf("    push rax\n");
         return;
@@ -243,8 +252,10 @@ void gen_stmt(Node *node) {
 
     switch (node->kind) {
     case ND_RETURN:
-        gen(node->lhs);
-        printf("    pop rax\n"); // 返り値はRAXに入れる
+        if (node->lhs) {
+            gen(node->lhs);
+            printf("    pop rax\n"); // 返り値はRAXに入れる
+        }
         gen_epilogue();
         return;
     case ND_IF: {

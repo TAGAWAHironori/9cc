@@ -133,7 +133,15 @@ bool at_eof() {
 
 // 型の始まりになるトークンか
 bool is_type(Token *tok) {
-    return tok->kind == TK_INT || tok->kind == TK_CHAR;
+    switch (tok->kind) {
+    case TK_INT:
+    case TK_CHAR:
+    case TK_VOID:
+    case TK_BOOL:
+        return true;
+    default:
+        return false;
+    }
 }
 
 // 新しいトークンを作成してcurに繋げる
@@ -173,6 +181,9 @@ TokenKind word_kind(char *p, int len) {
         {"for", TK_FOR},
         {"int", TK_INT},
         {"char", TK_CHAR},
+        {"void", TK_VOID},
+        {"bool", TK_BOOL},
+        {"_Bool", TK_BOOL},
         {"sizeof", TK_SIZEOF},
     };
 
@@ -326,6 +337,18 @@ Type *new_type_char() {
     return type;
 }
 
+Type *new_type_void() {
+    Type *type = calloc(1, sizeof(Type));
+    type->kind = TY_VOID;
+    return type;
+}
+
+Type *new_type_bool() {
+    Type *type = calloc(1, sizeof(Type));
+    type->kind = TY_BOOL;
+    return type;
+}
+
 // ptr_toを指すポインタの型
 Type *new_type_ptr(Type *ptr_to) {
     Type *type = calloc(1, sizeof(Type));
@@ -348,8 +371,25 @@ bool is_pointer(Type *type) {
     return type->ptr_to != NULL;
 }
 
+// voidの関数を呼び出した結果のように、値がないものを使っていたらエラーにする
+void check_value(Node *node) {
+    if (node->type->kind == TY_VOID)
+        error_at(token->str, "この直前の式はvoidなので、値として使えません");
+}
+
+// voidの変数を作ろうとしていたらエラーにする
+void check_not_void(Type *type, char *loc) {
+    if (type->kind == TY_VOID)
+        error_at(loc, "voidの変数は作れません");
+}
+
 // 左辺と右辺を受け取る2項演算子。値の型はintとする
 Node *new_binary(NodeKind kind, Node *lhs, Node *rhs) {
+    if (kind != ND_COMMA) { // ND_COMMAは、左辺の値を使わない
+        check_value(lhs);
+        if (rhs)
+            check_value(rhs);
+    }
     Node *node = new_node(kind);
     node->type = new_type_int();
     node->lhs = lhs;
@@ -369,6 +409,8 @@ Node *new_num(int val) {
 int size_of(Type *type) {
     switch (type->kind) {
     case TY_CHAR:
+    case TY_BOOL:
+    case TY_VOID: // void *の足し算を、1バイト単位にするため
         return 1;
     case TY_INT:
         return 4;
@@ -436,6 +478,8 @@ Node *new_sub(Node *lhs, Node *rhs, char *loc) {
 
 // ポインタの指す先。ptrの型はポインタか配列でなければならない
 Node *new_deref(Node *ptr) {
+    if (ptr->type->ptr_to->kind == TY_VOID)
+        error_at(token->str, "void *の指す先は、型が分からないので使えません");
     Node *node = new_binary(ND_DEREF, ptr, NULL);
     node->type = ptr->type->ptr_to; // ポインタを1段はがす
     return node;
@@ -448,8 +492,11 @@ Node *new_addr(Node *node) {
     return addr;
 }
 
+Node *new_cast(Node *value, Type *type);
+
 // 代入。式の値の型は、左辺の型と同じ
 Node *new_assign(Node *lhs, Node *rhs) {
+    rhs = new_cast(rhs, lhs->type);
     Node *node = new_binary(ND_ASSIGN, lhs, rhs);
     node->type = lhs->type;
     return node;
@@ -673,6 +720,7 @@ Function *program() {
 // 型と変数名を読んだ後の、残りの部分を読む
 // global_var = array_suffix ";"
 void global_var(Type *ty, Token *tok) {
+    check_not_void(ty, tok->str);
     if (find_gvar(tok))
         error_at(tok->str, "変数はすでに宣言されています");
     GVar *var = calloc(1, sizeof(GVar));
@@ -755,12 +803,20 @@ Function *function(Type *ret, Token *tok) {
 }
 
 // 引数の型をsigに、名前をnamesに入れる。宣言では名前を省略できる（NULLにする）
-// params = type ident? ("," type ident?)*
+// params = "void" | type ident? ("," type ident?)*
 void params(Signature *sig, Token **names) {
     sig->has_params = true;
+
+    // (void)は「引数がない」という意味
+    if (token->kind == TK_VOID && token->next->kind == TK_RESERVED && *token->next->str == ')') {
+        token = token->next;
+        return;
+    }
+
     do {
         char *loc = token->str;
         Type *ty = type();
+        check_not_void(ty, loc);
         if (sig->nparams == MAX_ARGS)
             error_at(loc, "引数は%d個までです", MAX_ARGS);
         names[sig->nparams] = consume_ident();
@@ -769,13 +825,17 @@ void params(Signature *sig, Token **names) {
 }
 
 // "*"が1つ付くたびに、ポインタの型で1段包む
-// type = ("int" | "char") "*"*
+// type = ("int" | "char" | "void" | "bool") "*"*
 Type *type() {
     Type *ty;
     if (consume_kind(TK_INT))
         ty = new_type_int();
     else if (consume_kind(TK_CHAR))
         ty = new_type_char();
+    else if (consume_kind(TK_VOID))
+        ty = new_type_void();
+    else if (consume_kind(TK_BOOL))
+        ty = new_type_bool();
     else
         error_at(token->str, "型がありません");
     while (consume("*"))
@@ -875,6 +935,7 @@ Node *declaration() {
         error_at(token->str, "変数名ではありません");
     if (find_lvar(tok))
         error_at(tok->str, "変数はすでに宣言されています");
+    check_not_void(ty, tok->str);
     ty = array_suffix(ty);
 
     // 場所を割り当てるだけなら、実行時にすることはない。空のブロックで表す
@@ -906,7 +967,14 @@ Node *declaration() {
     return node;
 }
 
-// stmt = "return" expr ";"
+// 条件に使う式。値がなければエラーにする
+Node *cond_expr() {
+    Node *node = expr();
+    check_value(node);
+    return node;
+}
+
+// stmt = "return" expr? ";"
 //      | "if" "(" expr ")" stmt ("else" stmt)?
 //      | "while" "(" expr ")" stmt
 //      | "for" "(" expr? ";" expr? ";" expr? ")" stmt
@@ -918,7 +986,7 @@ Node *stmt() {
     if (consume_kind(TK_IF)) {
         node = new_node(ND_IF);
         expect("(");
-        node->cond = expr();
+        node->cond = cond_expr();
         expect(")");
         node->then = stmt();
         if (consume_kind(TK_ELSE))
@@ -929,7 +997,7 @@ Node *stmt() {
     if (consume_kind(TK_WHILE)) {
         node = new_node(ND_WHILE);
         expect("(");
-        node->cond = expr();
+        node->cond = cond_expr();
         expect(")");
         node->then = stmt();
         return node;
@@ -944,7 +1012,7 @@ Node *stmt() {
             expect(";");
         }
         if (!consume(";")) {
-            node->cond = expr();
+            node->cond = cond_expr();
             expect(";");
         }
         if (!consume(")")) {
@@ -958,10 +1026,19 @@ Node *stmt() {
     if (consume("{"))
         return block();
 
-    if (consume_kind(TK_RETURN))
+    if (consume_kind(TK_RETURN)) {
+        char *loc = token->str;
+        if (consume(";")) {
+            if (ret_type->kind != TY_VOID)
+                error_at(loc, "返す値がありません");
+            return new_node(ND_RETURN);
+        }
+        if (ret_type->kind == TY_VOID)
+            error_at(loc, "voidの関数は値を返せません");
         node = new_binary(ND_RETURN, new_cast(expr(), ret_type), NULL);
-    else
+    } else {
         node = expr();
+    }
     expect(";");
     return node;
 }
@@ -1155,6 +1232,7 @@ Node *call(Token *name) {
             if (nargs == MAX_ARGS)
                 error_at(token->str, "引数は%d個までです", MAX_ARGS);
             Node *arg = expr();
+            check_value(arg);
             if (sig->has_params && nargs < sig->nparams)
                 arg = new_cast(arg, sig->params[nargs]);
             *tail = arg;

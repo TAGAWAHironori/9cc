@@ -22,6 +22,8 @@ typedef enum {
     TK_FOR, // for
     TK_INT, // int
     TK_CHAR, // char
+    TK_VOID, // void
+    TK_BOOL, // bool
     TK_SIZEOF, // sizeof
     TK_NUM, // 整数トークン
     TK_STR, // 文字列
@@ -60,7 +62,7 @@ typedef enum {
     ND_ADDR, // &a（アドレスを取る）。lhsが対象
     ND_DEREF, // *p（アドレスの中身）。lhsがアドレスの式
     ND_CALL, // 関数呼び出し
-    ND_RETURN, // return文。lhsが返す値の式
+    ND_RETURN, // return文。lhsが返す値の式。値を返さなければNULL
     ND_IF, // if文
     ND_WHILE, // while文
     ND_FOR, // for文
@@ -71,7 +73,7 @@ typedef enum {
 // 型。「intへのポインタへのポインタ」なら PTR -> PTR -> INT とつながる
 typedef struct Type Type;
 struct Type {
-    enum { TY_INT, TY_CHAR, TY_PTR, TY_ARRAY } kind;
+    enum { TY_INT, TY_CHAR, TY_VOID, TY_BOOL, TY_PTR, TY_ARRAY } kind;
     Type *ptr_to; // TY_PTRなら指している先の型、TY_ARRAYなら要素の型。それ以外ならNULL
     int array_size; // kindがTY_ARRAYの場合のみ使う。要素の個数
 };
