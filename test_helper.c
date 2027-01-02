@@ -27,3 +27,7 @@ int write2(int *p) {
     p[1] = 2;
     return 0;
 }
+
+// boolを返す関数は、返り値のうち下位1バイトしか正しくない。残りにゴミを入れて返す
+__asm__(".globl dirty_true\ndirty_true: mov $0x7fffff01, %eax\n ret\n");
+__asm__(".globl dirty_false\ndirty_false: mov $0x7fffff00, %eax\n ret\n");

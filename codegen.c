@@ -34,12 +34,25 @@ void gen_lval(Node *node) {
 // RAXが指すアドレスから、型の大きさの分だけ読んでRAXに入れる
 void gen_load(Type *type) {
     // 8バイトより小さい値は、符号を保って8バイトに広げる
-    if (size_of(type) == 1)
+    // （boolに負の値はないので、0で広げる）
+    if (type->kind == TY_BOOL)
+        printf("    movzx rax, byte ptr [rax]\n");
+    else if (size_of(type) == 1)
         printf("    movsx rax, byte ptr [rax]\n");
     else if (size_of(type) == 4)
         printf("    movsxd rax, dword ptr [rax]\n");
     else
         printf("    mov rax, [rax]\n");
+}
+
+// RAXの下位にある値を、型の大きさに合わせて8バイトに広げる
+void gen_extend(Type *type) {
+    if (type->kind == TY_BOOL)
+        printf("    movzx rax, al\n"); // boolに負の値はないので、0で広げる
+    else if (size_of(type) == 1)
+        printf("    movsx rax, al\n");
+    else if (size_of(type) == 4)
+        printf("    movsxd rax, eax\n");
 }
 
 // エピローグ: スタックを関数が呼ばれた時の状態に戻してから、呼び出し元に戻る
@@ -98,8 +111,8 @@ void gen_call(Node *node) {
     printf("    call %.*s\n", node->funcname_len, node->funcname);
     printf("    add rsp, 8\n");
     printf(".Lcallend%d:\n", id);
-    // 返り値はRAXに入っているが、intの場合に正しいのは下位4バイト（EAX）だけ
-    printf("    movsxd rax, eax\n");
+    // 返り値はRAXに入っているが、正しいのは返り値の型の大きさの分だけ
+    gen_extend(node->type);
     printf("    push rax\n");
 }
 
@@ -154,6 +167,16 @@ void gen(Node *node) {
     case ND_AND:
     case ND_OR:
         gen_logical(node);
+        return;
+    case ND_CAST:
+        gen(node->lhs);
+        printf("    pop rax\n");
+        if (node->type->kind == TY_BOOL) {
+            printf("    cmp rax, 0\n"); // 0以外はすべて1にする
+            printf("    setne al\n");
+        }
+        gen_extend(node->type); // 型に入りきらない桁は、ここで捨てられる
+        printf("    push rax\n");
         return;
     case ND_COMMA:
         gen(node->lhs);
@@ -229,8 +252,10 @@ void gen_stmt(Node *node) {
 
     switch (node->kind) {
     case ND_RETURN:
-        gen(node->lhs);
-        printf("    pop rax\n"); // 返り値はRAXに入れる
+        if (node->lhs) {
+            gen(node->lhs);
+            printf("    pop rax\n"); // 返り値はRAXに入れる
+        }
         gen_epilogue();
         return;
     case ND_IF: {

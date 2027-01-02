@@ -1,5 +1,5 @@
 // 配列を小さい順に並べ替えて表示する
-int sort(int *a, int n) {
+void sort(int *a, int n) {
     int i;
     int j;
     int t;
@@ -10,7 +10,6 @@ int sort(int *a, int n) {
                 a[j] = a[j + 1];
                 a[j + 1] = t;
             }
-    return 0;
 }
 
 int main() {
